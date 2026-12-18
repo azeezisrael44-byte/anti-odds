@@ -1032,7 +1032,7 @@ const hm = s => fmt(s,{hour:"2-digit",minute:"2-digit"});
 const pct = x => (x*100).toFixed(0) + "%";
 const money = n => "₦" + Math.round(n).toLocaleString("en-NG");
 const store = { get(k,d){ try{ const v = localStorage.getItem("ao_"+k); return v==null?d:JSON.parse(v);}catch(e){return d;} }, set(k,v){ try{ localStorage.setItem("ao_"+k, JSON.stringify(v)); }catch(e){} } };
-const S = { sys:{}, log:{}, meta:null, days:{}, sel:dayStr(0), cands:[], loadedKey:null, saved:{}, open:new Set(),
+const S = { sys:{}, sysday:{}, log:{}, meta:null, days:{}, sel:dayStr(0), cands:[], loadedKey:null, saved:{}, open:new Set(),
   top:store.get("top",10), cat:store.get("cat","mixed"), slip:store.get("slip",{}), mode:store.get("mode","single"), db:null, mcp:null, trig:null };
 
 /* tabs */
@@ -1208,13 +1208,27 @@ function renderSys(){
   const m = dayMeta(S.sel);
   $("#sysIntro").textContent = `Anti-Odds' own choice for ${dayName(S.sel)} in ${S.sport}: either one pick paying ${SYS_MIN.toFixed(2)} or more, or two picks from different games that combine to ${SYS_MIN.toFixed(2)} or more. Only value picks with real bookmaker odds and at least medium confidence qualify, and never two picks pointing opposite ways.`;
   const hasTracked = Object.values(S.sys).some(x => x.sport===S.sport && x.date===S.sel);
-  if((!m || !S.cands.length) && !hasTracked){ $("#sysOut").innerHTML = `<div class="empty"><h2>No picks for this day yet</h2><p>Run Anti-Odds for ${esc(dayName(S.sel))} first.</p></div>`; return; }
-  const { single, dbl } = (m && S.cands.length) ? pickSystem() : { single:null, dbl:null };
+  /* the day's pick is frozen once made, so it stays after kick-off; a new run replaces it only while none of its games has started */
+  const dkey = `${S.sport}-${S.sel}`, snap = S.sysday[dkey];
+  const legsOf = s => s ? [s.single, s.dbl && s.dbl.a, s.dbl && s.dbl.b].filter(Boolean) : [];
+  const begun = s => legsOf(s).some(x => new Date(x.kickoff).getTime() <= Date.now());
+  if(m && S.cands.length && S.db && !S.snapBusy && (!snap || (snap.runAt !== m.finishedAt && !begun(snap)))){
+    const f = pickSystem();
+    if(f.single || f.dbl){
+      const doc = { id:dkey, sport:S.sport, date:S.sel, runAt:m.finishedAt, madeAt:Date.now(), single:f.single || null, dbl:f.dbl ? { a:f.dbl.a, b:f.dbl.b, p:f.dbl.p, odds:f.dbl.odds } : null };
+      S.sysday[dkey] = doc; S.snapBusy = true;
+      S.db.doc("sysday/"+dkey).set(doc).catch(() => {}).finally(() => { S.snapBusy = false; });
+    }
+  }
+  const pickNow = S.sysday[dkey];
+  if(!pickNow && (!m || !S.cands.length) && !hasTracked){ $("#sysOut").innerHTML = `<div class="empty"><h2>No picks for this day yet</h2><p>Run Anti-Odds for ${esc(dayName(S.sel))} first.</p></div>`; return; }
+  const single = pickNow ? pickNow.single : null, dbl = pickNow ? pickNow.dbl : null;
   const cards = [];
-  if(single) cards.push(`<div class="sc ${!dbl || single.model_p >= dbl.p ? "hi" : ""}"><h3>Option 1 · single</h3>
+  if(pickNow && begun(pickNow)) cards.push(`<p class="note" style="grid-column:1/-1">Anti-Odds chose these on ${esc(fmt(new Date(pickNow.madeAt).toISOString(),{weekday:"short",day:"numeric",month:"short"}))} at ${esc(fmt(new Date(pickNow.madeAt).toISOString(),{hour:"2-digit",minute:"2-digit"}))}, before kick-off. They stay here for 7 days so you can look back and compare. Track a pick to have its result checked.</p>`);
+  if(single && !S.sys[`${S.sport}-${S.sel}-single`]) cards.push(`<div class="sc ${!dbl || single.model_p >= dbl.p ? "hi" : ""}"><h3>Option 1 · single</h3>
     <div class="big"><b>${Number(single.odds).toFixed(2)}</b><span>Anti-Odds chance ${pct(single.model_p)} · bookies ${pct(single.book_p)}</span></div>
     ${legHtml(single)}<button class="go" data-sys="single">Add to slip</button><button class="ghost" style="width:100%;margin-top:8px" data-track="single">${S.sys[`${S.sport}-${S.sel}-single`]?"✓ Tracking":"Track this pick"}</button></div>`);
-  if(dbl) cards.push(`<div class="sc ${!single || dbl.p > single.model_p ? "hi" : ""}"><h3>Option ${single?2:1} · double (2 games)</h3>
+  if(dbl && !S.sys[`${S.sport}-${S.sel}-double`]) cards.push(`<div class="sc ${!single || dbl.p > single.model_p ? "hi" : ""}"><h3>Option ${single?2:1} · double (2 games)</h3>
     <div class="big"><b>${dbl.odds.toFixed(2)}</b><span>Anti-Odds chance both win ${pct(dbl.p)}</span></div>
     ${legHtml(dbl.a)}${legHtml(dbl.b)}<button class="go" data-sys="double">Add both to slip</button><button class="ghost" style="width:100%;margin-top:8px" data-track="double">${S.sys[`${S.sport}-${S.sel}-double`]?"✓ Tracking":"Track this pick"}</button></div>`);
   const sysId = t => `${S.sport}-${S.sel}-${t}`;
@@ -1227,6 +1241,7 @@ function renderSys(){
       <div class="acts"><button class="ghost" data-check="1">Check result</button><button class="add" data-tlog="${esc(t.id)}" aria-pressed="${!!lg}">${lg?"✓ Logged":"Log it"}</button><button class="ghost" data-untrack="${esc(t.id)}">Stop tracking</button></div></div>`;
   }).join("");
   const isTracked = t => !!S.sys[sysId(t)];
+  if(begun(pickNow) && cards.length === 1 && trackedHtml) cards.length = 0;
   $("#sysOut").innerHTML = (trackedHtml ? trackedHtml : "") + (cards.length ? cards.join("") + `<p class="note" style="grid-column:1/-1">The highlighted option is the one Anti-Odds rates more likely to land. Neither is a sure thing: check the odds at your bookmaker before playing.</p>`
     : trackedHtml ? "" : `<div class="empty"><h2>No system pick today</h2><p>No value pick with enough confidence reaches ${SYS_MIN.toFixed(2)}, alone or in a pair. Better to skip than force one. Try another day, or the other sport.</p></div>`);
   $("#sysOut").onclick = async e => {
@@ -1605,7 +1620,7 @@ async function loadDay(){
   }catch(e){ say("Couldn't load the picks for this day."); }
 }
 (async () => {
-  S.days = store.get("days", {}); S.saved = store.get("saved", {}); S.sys = store.get("sys", {}); S.log = store.get("log", {});
+  S.days = store.get("days", {}); S.saved = store.get("saved", {}); S.sys = store.get("sys", {}); S.sysday = store.get("sysday", {}); S.log = store.get("log", {});
   renderDays(); render(); renderSlip(); renderTrack(); renderLog(); loadDay();
   const timer = setTimeout(() => { if(!S.db) say("Still connecting… open Anti-Odds on claude.ai while signed in."); }, 10000);
   S.db = await claude.use("db"); clearTimeout(timer);
@@ -1614,6 +1629,11 @@ async function loadDay(){
   S.db.collection("days").onSnapshot(s => { S.days = {}; s.docs.forEach(x => { const v = x.data(); if(v && v.date) S.days[((v.sport||"football")==="basketball" ? "bb-" : "") + v.date] = v; }); store.set("days", S.days); renderDays(); statusLine(); loadDay(); }, () => {});
   S.db.collection("saved").onSnapshot(s => { S.saved = {}; s.docs.forEach(x => { const v = Object.assign({}, x.data()); v._p = "saved/" + x.id; S.saved[v.id] = v; }); store.set("saved", S.saved); renderTrack(); renderSlip(); renderLog(); syncLog(); if(S.checking){ S.checking.lastChange = Date.now(); watchChecking(); } render(); }, () => {});
   S.db.collection("syspicks").onSnapshot(s => { S.sys = {}; s.docs.forEach(x => { const v = x.data(); if(v && v.id) S.sys[v.id] = v; }); store.set("sys", S.sys); if(!$("#v-sys").hidden) renderSys(); renderLog(); syncLog(); if(S.checking){ S.checking.lastChange = Date.now(); watchChecking(); } }, () => {});
+  S.db.collection("sysday").onSnapshot(s => {
+    const old = dayStr(-7); S.sysday = {};
+    s.docs.forEach(x => { const v = x.data(); if(!v || !v.id) return; if(v.date < old){ x.ref ? x.ref.delete().catch(() => {}) : S.db.doc("sysday/"+x.id).delete().catch(() => {}); return; } S.sysday[v.id] = v; });
+    store.set("sysday", S.sysday); if(!$("#v-sys").hidden) renderSys();
+  }, () => {});
   S.db.collection("log").onSnapshot(s => { S.log = {}; s.docs.forEach(x => { S.log[x.id] = x.data(); }); store.set("log", S.log); renderLog(); syncLog(); renderTrack(); if(!$("#v-sys").hidden) renderSys(); }, () => {});
   S.mcp = await claude.use("mcp");
   if(!S.mcp) say("Picks can be viewed here; runs start only from Anti-Odds on claude.ai.");
