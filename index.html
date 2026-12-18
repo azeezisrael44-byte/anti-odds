@@ -582,6 +582,125 @@ async function runFootball(date, log){
     summary: { listed, notStarted: up.length, confirmed: confirmed.length, modelled, priced, candidates: items.length, value: items.filter(c => c.edge != null && c.edge > 0).length } }, items };
 }
 
+/* ---------- backup source: football-data.org (used only when ESPN fails; needs the user's free key) */
+const FD = "https://api.football-data.org/v4/";
+const FD_COMPS = { PL: ["England · Premier League", 1], ELC: ["England · Championship", 0.74], PD: ["Spain · LaLiga", 0.95],
+  SA: ["Italy · Serie A", 0.93], BL1: ["Germany · Bundesliga", 0.93], FL1: ["France · Ligue 1", 0.88], DED: ["Netherlands · Eredivisie", 0.8],
+  PPL: ["Portugal · Primeira Liga", 0.81], BSA: ["Brazil · Série A", 0.78], CL: ["UEFA · Champions League", 1], EC: ["UEFA · European Championship", 1], WC: ["FIFA · World Cup", 1] };
+const fdState = { avail: null, reset: 0 };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function fdGet(path, key, log){
+  for(let i = 0; i < 3; i++){
+    if(STOP) throw new Stopped();
+    if(fdState.avail != null && fdState.avail <= 0){ log && log(`Backup source allows 10 requests a minute: waiting ${fdState.reset + 1}s…`); await sleep((fdState.reset + 1) * 1000); }
+    try{
+      const r = await fetch(FD + path, { headers: { "X-Auth-Token": key } });
+      const av = r.headers.get("X-Requests-Available-Minute"), rs = r.headers.get("X-RequestCounter-Reset");
+      fdState.avail = av != null ? +av : null; fdState.reset = rs != null ? +rs : 6;
+      if(r.status === 429){ fdState.avail = 0; continue; }
+      if(r.status === 400 || r.status === 403 || r.status === 404) return { __err: r.status };
+      if(r.ok) return await r.json();
+    }catch(e){ if(e instanceof Stopped) throw e; await sleep(3000); }
+  }
+  return null;
+}
+async function fdTables(code, key, log){
+  const d = await fdGet(`competitions/${code}/standings`, key, log), out = {};
+  if(!d || d.__err) return out;
+  const by = {}; for(const st of d.standings || []) (by[st.type || "TOTAL"] = by[st.type || "TOTAL"] || []).push(...(st.table || []));
+  const tot = by.TOTAL || []; const gp = tot.reduce((a, r) => a + (r.playedGames || 0), 0);
+  if(gp < 20) return out;
+  const mu = tot.reduce((a, r) => a + (r.goalsFor || 0), 0) / gp; if(mu <= 0) return out;
+  const home = {}, away = {}; for(const r of by.HOME || []) home[r.team.id] = r; for(const r of by.AWAY || []) away[r.team.id] = r;
+  for(const r of tot){
+    const id = r.team.id, n = r.playedGames || 0; if(!n) continue;
+    const F = r.goalsFor || 0, A = r.goalsAgainst || 0, H = home[id] || {}, W = away[id] || {};
+    const rec = x => x && x.playedGames ? [x.won, x.draw, x.lost] : null;
+    out[id] = { name: r.team.name, league: code, rank: r.position, points: r.points, played: n, gf: F, ga: A, ppg: (r.points || 0) / n, mu,
+      form: (r.form || "").replace(/,/g, ""), att: ((F + SHRINK*mu) / (n + SHRINK)) / mu, def: ((A + SHRINK*mu) / (n + SHRINK)) / mu,
+      hgf: H.playedGames ? (H.goalsFor || 0) / H.playedGames : null, hga: H.playedGames ? (H.goalsAgainst || 0) / H.playedGames : null,
+      agf: W.playedGames ? (W.goalsFor || 0) / W.playedGames : null, aga: W.playedGames ? (W.goalsAgainst || 0) / W.playedGames : null,
+      hrec: rec(H), arec: rec(W) };
+  }
+  return out;
+}
+const isoDay = (dateStr, off) => { const d = new Date(dateStr + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + off); return d.toISOString().slice(0, 10); };
+async function runBackup(date, key, log){
+  const t0 = Date.now(), d0 = isoDay(date, -1), d1 = isoDay(date, 1);
+  log("ESPN unavailable: using the backup source (football-data.org)…", 0.1);
+  const d = await fdGet(`matches?dateFrom=${d0}&dateTo=${d1}`, key, log);
+  if(!d || d.__err) throw new Error(d && d.__err === 400 ? "The backup source key was refused. Check it in Help → Backup source." : "The backup source couldn't be reached either.");
+  const all = d.matches || [];
+  const ms = all.filter(m => m.utcDate && lagosDate(m.utcDate) === date && ["SCHEDULED","TIMED"].includes(m.status) && FD_COMPS[(m.competition || {}).code]);
+  const comps = [...new Set(ms.map(m => m.competition.code))];
+  const ok = new Set();
+  for(const [i, c] of comps.entries()){
+    log(`Double-checking dates… ${i + 1} of ${comps.length} competitions`, 0.15 + 0.4 * (i + 1) / comps.length);
+    const cd = await fdGet(`competitions/${c}/matches?dateFrom=${d0}&dateTo=${d1}`, key, log);
+    for(const m of (cd && cd.matches) || []) if(m.utcDate && ["SCHEDULED","TIMED"].includes(m.status)) ok.add(m.id + "|" + lagosISO(m.utcDate));
+  }
+  const confirmed = ms.filter(m => ok.has(m.id + "|" + lagosISO(m.utcDate)));
+  const tables = {};
+  for(const [i, c] of comps.entries()){ log(`Loading tables… ${i + 1} of ${comps.length}`, 0.55 + 0.4 * (i + 1) / comps.length); tables[c] = await fdTables(c, key, log); }
+  const cands = []; let modelled = 0;
+  for(const m of confirmed){
+    const code = m.competition.code, T = tables[code] || {}, ht = T[m.homeTeam.id], at = T[m.awayTeam.id];
+    if(!ht || !at) continue;
+    const fm = t => { const p = formPpg(t.form); return p == null ? 1 : clamp(1 + 0.05 * (p - t.ppg), 0.9, 1.1); };
+    const mu = ht.mu;
+    const hAtt = ht.hgf != null ? 0.6 * ((ht.hgf || ht.gf/ht.played) / (mu*HOME_ADV)) + 0.4 * ht.att : ht.att;
+    const aAtt = at.agf != null ? 0.6 * ((at.agf || at.gf/at.played) / (mu*(2-HOME_ADV))) + 0.4 * at.att : at.att;
+    const hDef = ht.hga != null ? 0.6 * ((ht.hga || ht.ga/ht.played) / (mu*(2-HOME_ADV))) + 0.4 * ht.def : ht.def;
+    const aDef = at.aga != null ? 0.6 * ((at.aga || at.ga/at.played) / (mu*HOME_ADV)) + 0.4 * at.def : at.def;
+    const lh = clamp(mu * HOME_ADV * hAtt * aDef * fm(ht), 0.15, 4.5), la = clamp(mu * (2-HOME_ADV) * aAtt * hDef * fm(at), 0.15, 4.5);
+    const P = outcomeProbs(lh, la); modelled++;
+    const dq = clamp((Math.min(ht.played, at.played) - 3) / 12, 0, 1) * 0.8;
+    const hn = m.homeTeam.shortName || m.homeTeam.name, an = m.awayTeam.shortName || m.awayTeam.name;
+    const fav = P.home >= P.away ? "home" : "away", dog = fav === "home" ? "away" : "home", names = { home: hn, away: an }, tm = { home: ht, away: at };
+    const base = { fid: `fd-${m.id}`, lg: `fd:${code}`, sport: "football", league: FD_COMPS[code][0], home: hn, away: an, kickoff: lagosISO(m.utcDate),
+      xg: [r2(lh), r2(la)], books: null, odds1x2: null, checked: true, source: "football-data.org" };
+    const why = T_ => { const O = T_ === "home" ? "away" : "home", R = [], tt = tm[T_], ot = tm[O], op = formPpg(ot.form), tp = formPpg(tt.form);
+      if(op != null && op < ot.ppg - 0.3) R.push(`${names[O]} are out of form (${f1(op)} pts a game lately against ${f1(ot.ppg)} over the season).`);
+      if(tp != null && tp > tt.ppg + 0.3) R.push(`${names[T_]} are improving (${f1(tp)} pts a game lately against ${f1(tt.ppg)} over the season).`);
+      const rec = T_ === "home" ? tt.hrec : tt.arec; if(rec && rec[0] != null) R.push(`${names[T_]} ${T_ === "home" ? "at home" : "away from home"}: W${rec[0]} D${rec[1]} L${rec[2]}.`);
+      const gap = Math.abs((tt.points || 0) - (ot.points || 0)); if(gap <= 6) R.push(`Only ${gap} point${gap !== 1 ? "s separate" : " separates"} them (${names[T_]} ${ordn(tt.rank)}, ${names[O]} ${ordn(ot.rank)}).`);
+      return R; };
+    const goals = `${hn} score ${f1(ht.gf/ht.played)} and concede ${f1(ht.ga/ht.played)} a game; ${an} score ${f1(at.gf/at.played)} and concede ${f1(at.ga/at.played)}.`;
+    const exp = `Anti-Odds expects about ${f1(lh)} goals for ${hn} and ${f1(la)} for ${an}.`, o25 = P.over(2.5);
+    const M = [["win", fav, `${names[fav]} to win`, P[fav], why(fav).concat(exp), `${names[dog]} could frustrate them; a draw is the main danger.`, false],
+      ["win", dog, `${names[dog]} to win`, P[dog], why(dog).concat(exp), `${names[fav]} are the stronger side on paper.`, true],
+      ["draw", "draw", "Draw", P.draw, why(dog).concat(`Anti-Odds expects a tight game: about ${f1(lh)} goals to ${f1(la)}.`), "A single goal settles it, and draws are the hardest result to call.", true],
+      ["dc", "dc_" + dog, `${names[dog]} or draw (double chance)`, P[dog] + P.draw, why(dog).concat(exp), `${names[fav]} winning is the only way this loses.`, true],
+      ["dnb", "dnb_" + dog, `${names[dog]} draw no bet`, P[dog] / Math.max(1e-6, 1 - P.draw), why(dog).concat(exp), `Your stake comes back on a draw; it loses only if ${names[fav]} win.`, true],
+      ["gg", "gg", "Both teams to score (GG)", P.gg, [goals, exp], "One clean sheet kills it.", false],
+      ["goals", "over", "Over 1.5 goals", P.over(1.5), [goals, exp], "An early red card or a cagey game can keep it low.", false],
+      ["goals", o25 >= 0.5 ? "over" : "under", `${o25 >= 0.5 ? "Over" : "Under"} 2.5 goals`, o25 >= 0.5 ? o25 : 1 - o25, [goals, exp], "One early goal can change the game.", false]];
+    for(const [kind, side, label, p, reasons, risk0, upset] of M){
+      const line = label.startsWith("Over 1.5") ? 1.5 : kind === "goals" ? 2.5 : null;
+      let risk = risk0 + (Math.min(ht.played, at.played) < 6 ? " Few games played this season, so the numbers are shaky." : "") + " No bookmaker odds in the backup source: only play it at the 'worth it at' odds or better.";
+      const conf = dq * 0.8;
+      cands.push(Object.assign({}, base, { id: `fd-${m.id}-${side}` + (line != null ? g(line) : ""), cat: kind, side, line, pick: label, odds: null, est: false,
+        min_odds: p > 0.02 ? r2(1.08 / p) : null, best: null, book_p: null, model_p: r4(p), edge: null, conf: r3(conf),
+        conf_label: conf >= 0.7 ? "High" : conf >= 0.4 ? "Medium" : "Low", upset, score: r4(-1 + p * (0.5 + 0.5*conf) * ((kind === "gg" || kind === "goals") ? 0.6 : 0.5)),
+        reasons: reasons.slice(0, 4), risk }));
+    }
+  }
+  cands.sort((a, b) => b.score - a.score);
+  return { meta: { status: "done", date, sport: "football", mode: "browser", source: "football-data.org (backup)",
+    note: "ESPN wasn't available, so this run used the backup source: top leagues only and no bookmaker odds", finishedAt: lagosISO(new Date().toISOString()),
+    seconds: Math.round((Date.now() - t0) / 1000), summary: { listed: all.length, notStarted: ms.length, confirmed: confirmed.length, modelled, priced: 0, candidates: cands.length, value: 0 } },
+    items: cands.slice(0, CAP) };
+}
+async function fdSettle(s, key){
+  const d = await fdGet(`matches/${String(s.fid).replace("fd-", "")}`, key);
+  try{
+    if(["POSTPONED","CANCELLED","SUSPENDED","AWARDED"].includes(d.status)) return { result: "void", score: d.status.toLowerCase() };
+    if(d.status !== "FINISHED") return null;
+    const sc = d.score.regularTime || d.score.fullTime, h = +sc.home, a = +sc.away, r = grade(s.side, s.line, h, a);
+    return r ? { result: r, score: `${h}-${a}` } : null;
+  }catch(e){ return null; }
+}
+
 /* ---------- basketball */
 async function bbTables(code){
   const d = await get(`v2/sports/basketball/${code}/standings`); const teams = {}, rows = [];
@@ -729,8 +848,10 @@ function grade(side, line, h, a){
   }
   return null;
 }
+let FDKEY = "";
 async function settleOne(s){
   if(!s.lg || !s.fid) return null;
+  if(String(s.lg).startsWith("fd:")) return FDKEY ? fdSettle(s, FDKEY) : null;
   const sport = s.sport === "basketball" ? "basketball" : "soccer";
   const d = await get(`site/v2/sports/${sport}/${s.lg}/summary?event=${s.fid}`);
   try{
@@ -762,8 +883,18 @@ async function settle(saved, sys, tick){
 }
 
 return {
-  run: (sport, date, log) => { STOP = false; return sport === "basketball" ? runBasketball(date, log) : runFootball(date, log); },
-  settle: (saved, sys, tick) => { STOP = false; return settle(saved, sys, tick); },
+  run: async (sport, date, log, opts = {}) => {
+    STOP = false; FDKEY = opts.fdKey || "";
+    if(sport === "basketball") return runBasketball(date, log);
+    if(opts.source === "fd") return runBackup(date, FDKEY, log);
+    let res = null, err = null;
+    try{ res = await runFootball(date, log); }catch(e){ if(e instanceof Stopped) throw e; err = e; }
+    const espnOk = res && res.meta.summary.listed > 0;
+    if(!espnOk && FDKEY && !STOP) return runBackup(date, FDKEY, log);
+    if(err) throw err;
+    return res;
+  },
+  settle: (saved, sys, tick, opts = {}) => { STOP = false; FDKEY = opts.fdKey || ""; return settle(saved, sys, tick); },
   stop: () => { STOP = true; }, Stopped, grade, outcomeProbs, ncdf, lagosISO,
 };
 })();
@@ -821,7 +952,7 @@ window.__AO_DB = { mem, put, ready };
 /* background jobs (what the Claude task used to do) */
 const P = sp => sp === "basketball" ? "bb-" : "";
 let running = null;
-async function runJob(date, sport){
+async function runJob(date, sport, source){
   const prev = mem.get("run/meta") || {};
   let last = 0;
   const log = (note, frac) => {
@@ -833,7 +964,8 @@ async function runJob(date, sport){
   const watch = { fire: () => { const m = mem.get("run/meta"); if(m && m.status === "cancelled" && m.date === date) AO.stop(); } };
   subs.push(watch);
   try{
-    const { meta, items } = await AO.run(sport, date, log);
+    let fdKey = ""; try{ fdKey = localStorage.getItem("ao_fdKey") || ""; }catch(e){}
+    const { meta, items } = await AO.run(sport, date, log, { fdKey, source });
     const now = mem.get("run/meta"); if(now && now.status === "cancelled") return;
     for(const [p, v] of [...mem.entries()]) if(p.startsWith("cands/") && v && v.date === date && (v.sport || "football") === sport) put(p, null);
     for(let i = 0, n = 0; i < Math.max(1, items.length); i += 120, n++)
@@ -849,7 +981,8 @@ async function runJob(date, sport){
 }
 async function settleJob(){
   const saved = coll("saved").map(d => d.data()), sys = coll("syspicks").map(d => d.data());
-  const r = await AO.settle(saved, sys);
+  let fdKey = ""; try{ fdKey = localStorage.getItem("ao_fdKey") || ""; }catch(e){}
+  const r = await AO.settle(saved, sys, null, { fdKey });
   for(const [id, v] of Object.entries(r.saved)){ const p = "saved/" + id.replace(/[^A-Za-z0-9_-]/g, "_"); const cur = mem.get(p); if(cur) put(p, Object.assign({}, cur, v)); }
   for(const [id, v] of Object.entries(r.sys)){ const p = "syspicks/" + id; const cur = mem.get(p); if(cur) put(p, Object.assign({}, cur, v)); }
 }
@@ -859,9 +992,9 @@ const mcp = {
     if(tool === "fire_trigger"){
       const t = (input && input.text) || "";
       if(t.startsWith("ANTI_ODDS_SETTLE")){ settleJob().catch(() => {}).finally(() => setTimeout(() => window.dispatchEvent(new Event("ao-settled")), 400)); return { payload: { ok: true } }; }
-      const m = t.match(/ANTI_ODDS_DATE=(\d{4}-\d{2}-\d{2})(?:\s+SPORT=(\w+))?/);
+      const m = t.match(/ANTI_ODDS_DATE=(\d{4}-\d{2}-\d{2})(?:\s+SPORT=(\w+))?(?:\s+SOURCE=(\w+))?/);
       if(running) throw { code: "busy", message: "Another run is still going. Wait for it to finish (or stop it), then press Run." };
-      if(m) running = runJob(m[1], m[2] || "football");
+      if(m) running = runJob(m[1], m[2] || "football", m[3] || "auto");
       return { payload: { ok: true } };
     }
     throw { code: "bad_request", message: "unknown tool" };
@@ -1023,7 +1156,7 @@ function render(){
     : S.cat==="dc" || S.cat==="dnb" ? "Double chance and draw no bet back the underdog with a safety net. Their odds are estimated from the 1X2 prices, so check your bookmaker's." : "";
   $("#sum").innerHTML = m ? [[sm.confirmed ?? sm.notStarted ?? "–","matches confirmed"],[sm.modelled ?? "–","analysed"],[sm.priced ?? "–","with odds"],[F.value,"value picks"],[F.list.length,"showing"]]
     .map(([b,s]) => `<div><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join("") : "";
-  $("#lineNote").textContent = m ? `Run finished ${ko(m.finishedAt)}${m.source?" · data: "+m.source:""}${m.mode==="web"?" · web mode":""}. Every match was checked twice for ${dayName(S.sel)} (Lagos time)${S.dropped?`; ${S.dropped} that didn't match the day were removed`:""}. ${m.note && m.mode!=="api" ? m.note+". " : ""}${F.value < S.top && !$("#valueOnly").checked && F.list.length ? `Only ${F.value} value pick${F.value===1?"":"s"} here; the rest are leans.` : ""}` : "";
+  $("#lineNote").textContent = m ? `Run finished ${ko(m.finishedAt)}${m.source?" · data: "+m.source:""}${m.mode==="web"?" · web mode":""}. Every match was checked twice for ${dayName(S.sel)} (Lagos time)${S.dropped?`; ${S.dropped} that didn't match the day were removed`:""}. ${m.note && (m.mode!=="api" || /backup/.test(m.source||"")) ? m.note+". " : ""}${F.value < S.top && !$("#valueOnly").checked && F.list.length ? `Only ${F.value} value pick${F.value===1?"":"s"} here; the rest are leans.` : ""}` : "";
   if(!S.cands.length){
     const busy = S.meta && (S.meta.status==="queued"||S.meta.status==="running") && S.meta.date===S.sel && (S.meta.sport||"football")===S.sport;
     $("#list").innerHTML = `<div class="empty"><h2>${busy ? "Working on it…" : "No picks for this day yet"}</h2><p>${busy ? "Picks appear here as soon as the run finishes." : "Press Run Anti-Odds to analyse "+(S.sport==="basketball"?"basketball":"football")+" for "+esc(dayName(S.sel))+"."}</p></div>`;
