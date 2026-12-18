@@ -112,7 +112,7 @@ select,input[type=search],input[type=number]{background:var(--panel);border:1px 
     <label class="lbl">Sort <select id="sort"><option value="value">Best value</option><option value="time">Kick-off time</option><option value="odds">Highest odds</option></select></label>
     <label class="chk"><input type="checkbox" id="upsetOnly"> Upsets only</label>
     <label class="chk"><input type="checkbox" id="valueOnly"> Value only</label>
-    <label class="chk"><input type="checkbox" id="hideStarted" checked> Hide started</label>
+    <label class="chk"><input type="checkbox" id="hideStarted"> Hide started</label>
     <label class="chk"><input type="checkbox" id="popOnly"> Popular clubs only</label>
     <input type="search" id="q" placeholder="Team or league" aria-label="Search team or league">
   </div>
@@ -1073,7 +1073,9 @@ renderCats();
 $("#sport").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v===S.sport));
 seg($("#topN"), v => { S.top = +v; store.set("top",S.top); render(); });
 seg($("#cat"), v => { S.cat = v; store.set("cat",v); render(); });
-const FILT = {maxOdds:"99", minOdds:"1.60", sort:"value", upsetOnly:false, valueOnly:false, hideStarted:true, popOnly:false};
+const FILT = {maxOdds:"99", minOdds:"1.60", sort:"value", upsetOnly:false, valueOnly:false, hideStarted:false, popOnly:false};
+/* finished and started games now stay in the list by default (turn "Hide started" on to hide them) */
+if(!store.get("v_keepStarted", false)){ store.set("hideStarted", false); store.set("v_keepStarted", true); }
 for(const [id,d] of Object.entries(FILT)){
   const el = $("#"+id), v = store.get(id,d);
   if(el.type==="checkbox") el.checked = v; else el.value = v;
@@ -1121,6 +1123,12 @@ function filtered(){
   if(st==="odds") list = list.slice().sort((a,b) => price(b) - price(a));
   return { list, total: uniq.length, value: val.length };
 }
+function stState(x){
+  const k = new Date(x.kickoff).getTime(), now = Date.now();
+  if(k > now) return "";
+  const done = now > k + ((x.sport==="basketball" ? (/nba/i.test(x.league||"") ? 135 : 120) : 112) * 60000);
+  return `<span class="bd">${done ? "Finished" : "Live"}</span>`;
+}
 function row(x, i){
   const val = x.edge > 0, inSlip = !!S.slip[x.id], sv = !!S.saved[x.id], open = S.open.has(x.id);
   return `<article class="row ${i<3&&$("#sort").value==="value"?"top3":""} ${open?"open":""}" data-id="${esc(x.id)}">
@@ -1128,7 +1136,7 @@ function row(x, i){
       <span class="rk">${i+1}</span>
       <span class="tm"><b>${esc(hm(x.kickoff))}</b>ends ~${esc(endAt(x))}</span>
       <span class="mt"><b>${esc(x.home)} v ${esc(x.away)}</b><span><span class="pk">${esc(x.pick)}</span> · ${esc(x.league)}</span></span>
-      <span class="badges">${popular(x).length?`<span class="bd p">Popular</span>`:""}<span class="bd ${val?"v":""}">${x.odds==null?"Check price":val?"+"+(x.edge*100).toFixed(0)+"% value":"Lean"}</span><span class="bd">${esc(x.conf_label)}</span></span>
+      <span class="badges">${stState(x)}${popular(x).length?`<span class="bd p">Popular</span>`:""}<span class="bd ${val?"v":""}">${x.odds==null?"Check price":val?"+"+(x.edge*100).toFixed(0)+"% value":"Lean"}</span><span class="bd">${esc(x.conf_label)}</span></span>
       <span class="od">${x.odds!=null?(x.est?"<small>approx.</small>":"")+Number(x.odds).toFixed(2):`<small>from</small> ${Number(x.min_odds).toFixed(2)}`}</span>
       <span class="qa"><button class="qs" data-a="slip" aria-pressed="${inSlip}" aria-label="${inSlip?"Remove from slip":"Add to slip"}">${inSlip?"✓ Slip":"+ Slip"}</button><button class="qs sv2" data-a="save" aria-pressed="${sv}" aria-label="${sv?"Remove from tracker":"Save to tracker"}">${sv?"✓ Saved":"+ Save"}</button></span>
     </div>
@@ -1224,7 +1232,7 @@ function renderSys(){
   if(!pickNow && (!m || !S.cands.length) && !hasTracked){ $("#sysOut").innerHTML = `<div class="empty"><h2>No picks for this day yet</h2><p>Run Anti-Odds for ${esc(dayName(S.sel))} first.</p></div>`; return; }
   const single = pickNow ? pickNow.single : null, dbl = pickNow ? pickNow.dbl : null;
   const cards = [];
-  if(pickNow && begun(pickNow)) cards.push(`<p class="note" style="grid-column:1/-1">Anti-Odds chose these on ${esc(fmt(new Date(pickNow.madeAt).toISOString(),{weekday:"short",day:"numeric",month:"short"}))} at ${esc(fmt(new Date(pickNow.madeAt).toISOString(),{hour:"2-digit",minute:"2-digit"}))}, before kick-off. They stay here for 7 days so you can look back and compare. Track a pick to have its result checked.</p>`);
+  if(pickNow && begun(pickNow)) cards.push(`<p class="note" style="grid-column:1/-1">Anti-Odds chose these on ${esc(fmt(new Date(pickNow.madeAt).toISOString(),{weekday:"short",day:"numeric",month:"short"}))} at ${esc(fmt(new Date(pickNow.madeAt).toISOString(),{hour:"2-digit",minute:"2-digit"}))}, before kick-off. They stay here for 10 days so you can look back and compare. Track a pick to have its result checked.</p>`);
   if(single && !S.sys[`${S.sport}-${S.sel}-single`]) cards.push(`<div class="sc ${!dbl || single.model_p >= dbl.p ? "hi" : ""}"><h3>Option 1 · single</h3>
     <div class="big"><b>${Number(single.odds).toFixed(2)}</b><span>Anti-Odds chance ${pct(single.model_p)} · bookies ${pct(single.book_p)}</span></div>
     ${legHtml(single)}<button class="go" data-sys="single">Add to slip</button><button class="ghost" style="width:100%;margin-top:8px" data-track="single">${S.sys[`${S.sport}-${S.sel}-single`]?"✓ Tracking":"Track this pick"}</button></div>`);
@@ -1630,7 +1638,7 @@ async function loadDay(){
   S.db.collection("saved").onSnapshot(s => { S.saved = {}; s.docs.forEach(x => { const v = Object.assign({}, x.data()); v._p = "saved/" + x.id; S.saved[v.id] = v; }); store.set("saved", S.saved); renderTrack(); renderSlip(); renderLog(); syncLog(); if(S.checking){ S.checking.lastChange = Date.now(); watchChecking(); } render(); }, () => {});
   S.db.collection("syspicks").onSnapshot(s => { S.sys = {}; s.docs.forEach(x => { const v = x.data(); if(v && v.id) S.sys[v.id] = v; }); store.set("sys", S.sys); if(!$("#v-sys").hidden) renderSys(); renderLog(); syncLog(); if(S.checking){ S.checking.lastChange = Date.now(); watchChecking(); } }, () => {});
   S.db.collection("sysday").onSnapshot(s => {
-    const old = dayStr(-7); S.sysday = {};
+    const old = dayStr(-10); S.sysday = {};
     s.docs.forEach(x => { const v = x.data(); if(!v || !v.id) return; if(v.date < old){ x.ref ? x.ref.delete().catch(() => {}) : S.db.doc("sysday/"+x.id).delete().catch(() => {}); return; } S.sysday[v.id] = v; });
     store.set("sysday", S.sysday); if(!$("#v-sys").hidden) renderSys();
   }, () => {});
