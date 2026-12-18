@@ -1,0 +1,1485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anti-Odds</title>
+<meta name="description" content="Anti-Odds is a football and basketball value-pick dashboard. Choose a sport and a day of the week and press Run: it reads fixtures, bookmaker odds and league tables, builds its own probabilities, and ranks draws, underdog wins and both-teams-to-score picks where the bookies look wrong. Scan compact pick rows, open one to see why the favourite could slip, add picks to a bet slip with stake and returns, see which matches involve popular clubs, save picks and track results. Dark sportsbook-style look with green accents.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;600;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0c0e11;--panel:#14171c;--raise:#1b1f26;--line:#262b33;--ink:#f2f4f7;--mute:#9aa3ae;--acc:#3ddc84;--acc2:#1f6f45;--odds:#ffd166;--bad:#ff6b6b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;margin:0;line-height:1.05}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+.ghost{background:var(--raise);border:1px solid var(--line);border-radius:10px;padding:9px 14px;min-height:44px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{border-bottom:1px solid var(--line);background:var(--panel)}
+.top .wrap{display:flex;gap:14px;align-items:center;justify-content:space-between;padding-top:14px;padding-bottom:14px;flex-wrap:wrap}
+.brand{display:flex;align-items:baseline;gap:12px}
+.brand h1{font-weight:800;font-size:34px;letter-spacing:-.02em}
+.brand h1 b{color:var(--acc)}
+.brand span{color:var(--mute);font-size:14px}
+.tabs{display:flex;gap:4px;overflow-x:auto;max-width:100%;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:4px}
+.tabs button{flex:none;background:none;border:0;border-radius:9px;padding:8px 14px;min-height:40px;color:var(--mute);font-weight:600}
+.tabs button[aria-selected=true]{background:var(--raise);color:var(--ink)}
+.tabs em{font-style:normal;background:var(--acc);color:#06210f;border-radius:999px;padding:0 7px;font-size:12px;margin-left:4px}
+</style>
+<header class="top"><div class="wrap">
+  <div class="brand"><h1>Anti<b>-</b>Odds</h1><span>Where the bookies look wrong</span></div>
+  <nav class="tabs" role="tablist">
+    <button role="tab" id="t-picks" aria-selected="true">Picks</button>
+    <button role="tab" id="t-sys" aria-selected="false">System Pick</button>
+    <button role="tab" id="t-slip" aria-selected="false">Slip <em id="slipN" hidden>0</em></button>
+    <button role="tab" id="t-track" aria-selected="false">Tracker</button>
+    <button role="tab" id="t-help" aria-selected="false">Help</button>
+  </nav>
+</div></header>
+
+<style>
+.sports{display:flex;gap:8px;padding-top:14px}
+.sports button{flex:1 1 0;max-width:220px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;min-height:48px;font:700 16px "Inter Tight";color:var(--mute)}
+.sports button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.days{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding:14px 0 4px}
+.days button{flex:none;scroll-snap-align:start;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 14px;min-width:84px;min-height:56px;text-align:left;line-height:1.2}
+.days button b{display:block;font:600 15px "Inter Tight"}
+.days button span{font-size:12px;color:var(--mute)}
+.days button i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--acc);margin-left:6px;vertical-align:middle}
+.days button[aria-pressed=true]{border-color:var(--acc);background:var(--acc2)}
+.days button[aria-pressed=true] span{color:#cfe9da}
+.runrow{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:10px 0 16px}
+.go{background:var(--acc);color:#06210f;border:0;border-radius:12px;padding:12px 24px;min-height:50px;font:800 18px "Inter Tight"}
+.go:disabled{opacity:.45;cursor:default}
+.go.stop{background:var(--raise);color:var(--bad);border:1px solid var(--bad)}
+.status{flex:1 1 280px;color:var(--mute);font-size:14px}
+.status b{color:var(--ink)}
+.bar{height:3px;background:var(--line);border-radius:2px;margin-top:8px;overflow:hidden;display:none}
+.bar i{display:block;height:100%;width:30%;background:var(--acc);animation:slide 1.6s infinite ease-in-out}
+@keyframes slide{0%{margin-left:-30%}100%{margin-left:100%}}
+</style>
+<section class="wrap">
+  <div class="sports" id="sport" role="group" aria-label="Sport"><button data-v="football" aria-pressed="true">⚽ Football</button><button data-v="basketball" aria-pressed="false">🏀 Basketball</button></div>
+  <div class="days" id="days" aria-label="Choose a day"></div>
+  <div class="runrow">
+    <button class="go" id="go">Run Anti-Odds</button>
+    <div class="status" id="status">Connecting…<div class="bar" id="bar"><i></i></div></div>
+  </div>
+</section>
+
+<main class="wrap">
+
+<style>
+.view{padding:4px 0 80px}
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.seg{display:flex;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{background:none;border:0;padding:8px 12px;min-height:44px;color:var(--mute);font-weight:600;font-size:14px}
+.seg button[aria-pressed=true]{background:var(--raise);color:var(--acc)}
+select,input[type=search],input[type=number]{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 11px;min-height:44px;font-size:16px}
+.chk{display:flex;align-items:center;gap:7px;min-height:44px;color:var(--mute);font-size:14px}
+.chk input{width:19px;height:19px;accent-color:var(--acc)}
+.lbl{font-size:13px;color:var(--mute);display:flex;gap:6px;align-items:center}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:12px 0}
+.sum div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.sum b{display:block;font:600 24px/1.1 "Inter Tight"}
+.sum span{font-size:12px;color:var(--mute)}
+.note{font-size:13px;color:var(--mute);margin:0 0 10px}
+.empty{padding:48px 0;text-align:center;color:var(--mute)}
+.empty h2{color:var(--ink);font-weight:600;font-size:26px;margin-bottom:8px}
+</style>
+<section class="view" id="v-picks">
+  <div class="filters">
+    <div class="seg" id="cat" aria-label="Category"></div>
+    <div class="seg" id="topN" aria-label="How many picks"></div>
+  </div>
+  <div class="filters">
+    <label class="lbl">Min odds <select id="minOdds"><option>1.50</option><option>1.60</option><option>1.80</option><option>2.00</option><option>2.50</option><option>3.00</option></select></label>
+    <label class="lbl">Max odds <select id="maxOdds"><option value="99">Any</option><option>2.50</option><option>3.00</option><option>4.00</option><option>6.00</option></select></label>
+    <label class="lbl">Sort <select id="sort"><option value="value">Best value</option><option value="time">Kick-off time</option><option value="odds">Highest odds</option></select></label>
+    <label class="chk"><input type="checkbox" id="upsetOnly"> Upsets only</label>
+    <label class="chk"><input type="checkbox" id="valueOnly"> Value only</label>
+    <label class="chk"><input type="checkbox" id="hideStarted" checked> Hide started</label>
+    <label class="chk"><input type="checkbox" id="popOnly"> Popular clubs only</label>
+    <input type="search" id="q" placeholder="Team or league" aria-label="Search team or league">
+  </div>
+  <p class="note" id="gNote"></p>
+  <div class="sum" id="sum"></div>
+  <p class="note" id="lineNote"></p>
+  <div id="list"></div>
+</section>
+
+<style>
+.row{border:1px solid var(--line);background:var(--panel);border-radius:14px;margin-bottom:8px;overflow:hidden}
+.row.top3{border-color:var(--acc2)}
+.rh{display:grid;grid-template-columns:34px 64px minmax(0,1fr) auto auto auto;gap:12px;align-items:center;padding:10px 12px;width:100%;min-height:64px;cursor:pointer;user-select:text;-webkit-user-select:text}
+.qs{background:var(--acc);color:#06210f;border:0;border-radius:999px;padding:3px 10px;min-height:26px;font-weight:700;font-size:12px;line-height:1.2;white-space:nowrap;position:relative}
+.qs::after{content:"";position:absolute;inset:-8px -4px}
+.qa{display:flex;gap:6px;align-items:center}
+.qs.gg{display:inline-flex;align-items:center;text-decoration:none;background:none;color:#8ab4f8;border:1px solid #3c4a63}
+.qs.sv2{background:var(--raise);color:var(--ink);border:1px solid var(--line)}
+.qs.sv2[aria-pressed=true]{color:var(--acc);border-color:var(--acc)}
+.qs[aria-pressed=true]{background:var(--raise);color:var(--acc);border:1px solid var(--acc)}
+.row,.det,.why,.cmp{user-select:text;-webkit-user-select:text}
+.rk{font:800 18px "Inter Tight";color:var(--mute)}
+.top3 .rk{color:var(--acc)}
+.tm{font-size:13px;color:var(--mute);line-height:1.2}
+.tm b{display:block;color:var(--ink);font-size:15px}
+.mt b{display:block;font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mt>span{display:block;font-size:13px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pk{font-weight:600;font-size:14px}
+.badges{display:flex;gap:6px;justify-content:flex-end}
+.bd{font-size:12px;border-radius:999px;padding:3px 9px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.bd.v{background:var(--acc2);border-color:var(--acc2);color:#d9f7e6}
+.bd.p{border-color:#6c5ce7;color:#c9c2ff}
+.od small{font:500 11px Inter;color:var(--mute);display:block;text-align:right}
+.od{font:800 22px "Inter Tight";color:var(--odds);text-align:right;min-width:3.2em}
+.det{display:none;border-top:1px solid var(--line);padding:12px 14px 14px;gap:16px;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr)}
+.row.open .det{display:grid}
+.cmp div{display:grid;grid-template-columns:6.5em minmax(0,1fr) 3em;gap:8px;align-items:center;font-size:13px;color:var(--mute);margin:5px 0}
+.cmp i{display:block;height:9px;border-radius:5px;background:#5b6573}
+.cmp .ao i{background:var(--acc)}
+.cmp em{font-style:normal;color:var(--ink);text-align:right}
+.why ul{margin:0;padding-left:18px;font-size:14px}
+.why li{margin:3px 0}
+.why p{margin:8px 0 0;font-size:13px;color:var(--mute)}
+.why p b{color:var(--bad)}
+.acts{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.acts button{border-radius:10px;padding:8px 14px;min-height:44px;font-size:14px;font-weight:600;border:1px solid var(--line);background:var(--raise)}
+.acts .add{background:var(--acc);color:#06210f;border-color:var(--acc)}
+.acts .add[aria-pressed=true]{background:var(--raise);color:var(--acc);border-color:var(--acc)}
+.acts .sv[aria-pressed=true]{color:var(--acc);border-color:var(--acc)}
+@media(max-width:760px){.rh{grid-template-columns:26px minmax(0,1fr) auto;grid-template-areas:"rk mt od" "rk tm tm" "rk bg qs"}.badges{flex-wrap:wrap;justify-content:flex-start}.rk{grid-area:rk}.mt{grid-area:mt}.od{grid-area:od}.tm{grid-area:tm}.qa{grid-area:qs;justify-self:end}.tm b{display:inline;margin-right:6px}.mt b,.mt>span{white-space:normal}.badges{grid-area:bg}.det{grid-template-columns:1fr}}
+</style>
+
+<style>
+.slip{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px}
+.sl{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:6px 14px}
+.si{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.si:last-child{border-bottom:0}
+.si b{display:block;font-size:15px}
+.si span{font-size:13px;color:var(--mute)}
+.si .od{font-size:18px;color:var(--odds)}
+.x{background:none;border:0;color:var(--mute);min-height:44px;min-width:44px;font-size:18px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+.box h3{font-size:18px;margin-bottom:10px}
+.kv{display:flex;justify-content:space-between;padding:6px 0;font-size:15px;color:var(--mute)}
+.kv b{color:var(--ink)}
+.kv.big b{font:800 24px "Inter Tight";color:var(--acc)}
+.warn{font-size:13px;color:var(--odds);margin:8px 0 0}
+.box .go{width:100%;margin-top:12px}
+@media(max-width:760px){.slip{grid-template-columns:1fr}}
+</style>
+<style>
+.sys h2{font-weight:600;font-size:26px;margin-bottom:6px}
+.sys>p{color:var(--mute);margin:0 0 14px;max-width:70ch}
+.sysgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px}
+.sc{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px}
+.sc.hi{border-color:var(--acc)}
+.sc h3{font-size:14px;color:var(--mute);font-weight:600;margin-bottom:8px}
+.sc .big{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:10px}
+.sc .big b{font:800 34px "Inter Tight";color:var(--odds)}
+.sc .big span{font-size:13px;color:var(--mute)}
+.leg{border-top:1px solid var(--line);padding:10px 0}
+.leg b{display:block}
+.leg span{font-size:13px;color:var(--mute)}
+.leg ul{margin:6px 0 0;padding-left:18px;font-size:14px}
+.sc .go{width:100%;margin-top:10px;min-height:46px;font-size:16px}
+</style>
+<section class="view sys" id="v-sys" hidden>
+  <h2>System Pick</h2>
+  <p id="sysIntro"></p>
+  <div class="sysgrid" id="sysOut"></div>
+</section>
+
+<section class="view" id="v-slip" hidden>
+  <div class="slip">
+    <div><div class="sl" id="slipList"></div></div>
+    <div>
+      <div class="seg" id="slipMode" style="margin-bottom:12px"><button data-v="single" aria-pressed="true">Singles</button><button data-v="acca" aria-pressed="false">Accumulator</button></div>
+      <div class="box">
+        <h3 id="slipTitle">Singles</h3>
+        <label class="lbl" style="margin-bottom:8px">Stake per bet (₦) <input type="number" id="stake" min="0" step="100" inputmode="decimal" style="width:8em"></label>
+        <div id="slipCalc"></div>
+        <button class="go" id="copySlip">Copy slip</button>
+        <button class="ghost" id="saveSlip" style="width:100%;margin-top:8px">Save all to tracker</button>
+        <button class="ghost" id="clearSlip" style="width:100%;margin-top:8px">Clear slip</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+.track table{width:100%;border-collapse:collapse;font-size:15px}
+.track th{text-align:left;font-weight:500;color:var(--mute);font-size:13px;padding:8px 6px;border-bottom:1px solid var(--line)}
+.track td{padding:10px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+.won{color:var(--acc)}.lost{color:var(--bad)}.pend{color:var(--mute)}
+.logsec{margin-top:34px;padding-top:22px;border-top:1px solid var(--line)}
+.chart{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px}
+.chart h3{font-size:15px;margin:0 0 4px}
+.chart p{font-size:13px;color:var(--mute);margin:0 0 12px}
+.bars{display:flex;align-items:flex-end;gap:6px;height:160px;overflow-x:auto;padding-bottom:4px}
+.bars div{flex:0 0 28px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}
+.bars i{display:block;width:100%;background:var(--acc);border-radius:5px 5px 0 0;min-height:3px}
+.bars i.hi{background:var(--bad)}
+.bars b{font:600 12px Inter;color:var(--ink);margin-bottom:3px}
+.bars span{font-size:11px;color:var(--mute);margin-top:4px}
+.dist div{display:grid;grid-template-columns:6.5em minmax(0,1fr) 7.5em;gap:8px;align-items:center;font-size:13px;color:var(--mute);margin:5px 0}
+.dist i{display:block;height:12px;border-radius:6px;background:var(--acc)}
+.dist em{font-style:normal;color:var(--ink);text-align:right}
+.one{color:var(--acc);font-weight:700}.zero{color:var(--bad);font-weight:700}
+.iv{display:inline-block;min-width:2em;text-align:center;border-radius:999px;padding:1px 8px;background:var(--acc2);color:#d9f7e6;font-weight:700}
+#clearLog.arm{border-color:var(--bad);color:var(--bad)}
+.pager{display:flex;gap:8px;align-items:center;justify-content:center;margin-top:14px;flex-wrap:wrap}
+.pager button{background:var(--panel);border:1px solid var(--line);border-radius:10px;min-width:44px;min-height:44px;padding:0 12px}
+.pager button[aria-current=page]{background:var(--acc2);border-color:var(--acc);color:#fff}
+.pager button:disabled{opacity:.4;cursor:default}
+.pager span{color:var(--mute);font-size:13px}
+#clearAll.arm{border-color:var(--bad);color:var(--bad)}
+.trow{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:6px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<section class="view track" id="v-track" hidden>
+  <div class="trow"><h2 style="font-weight:600;font-size:26px;flex:1">Your saved picks</h2><button class="ghost" id="settle">Check results</button><button class="ghost" id="clearAll">Clear all</button></div>
+  <div class="sum" id="tsum"></div>
+  <div class="filters" style="margin:4px 0 10px"><input type="search" id="tq" placeholder="Search team, league or pick" aria-label="Search saved picks" style="flex:1 1 260px">
+    <select id="tres" aria-label="Filter by result"><option value="">All results</option><option value="pending">Waiting</option><option value="won">Won</option><option value="lost">Lost</option><option value="void">Void</option></select></div>
+  <p class="note">Removing a pick here doesn't remove it from your Win interval log below. Profit assumes 1 unit on every pick at the odds when you saved it, graded on the 90-minute score.</p>
+  <div id="tlist"></div>
+  <div class="pager" id="tpager"></div>
+
+  <div class="logsec">
+    <div class="trow"><h2 style="font-weight:600;font-size:26px;flex:1">Win interval log</h2><button class="ghost" id="clearLog">Clear log</button></div>
+    <p class="note">Press <b>Log</b> on any pick here or on a System Pick. Logged games line up in order; <b>Interval</b> is how many games it took to land each win (1 = won straight away). Voids don't count, and games still waiting count once they're graded.</p>
+    <div class="sum" id="lsum"></div>
+    <div class="chart" id="lchart"></div>
+    <div id="llist"></div>
+    <div class="pager" id="lpager"></div>
+  </div>
+
+  <div class="logsec" id="backup">
+    <h2 style="font-weight:600;font-size:26px;margin-bottom:6px">Backup</h2>
+    <p class="note">Moves your saved picks, tracked System Picks and Win interval log between versions of Anti-Odds or devices. Copy the backup here, then paste it into the other copy and press Restore. Restoring adds to what's there and never deletes anything.</p>
+    <div class="filters"><button class="ghost" id="bkCopy">Copy backup</button><button class="ghost" id="bkFile">Download backup file</button><span class="note" id="bkMsg" style="margin:0"></span></div>
+    <textarea id="bkText" rows="4" placeholder="Paste a backup here to restore it" aria-label="Backup to restore" style="width:100%;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;color:var(--ink);font:14px/1.4 ui-monospace,monospace"></textarea>
+    <div class="filters" style="margin-top:8px"><button class="ghost" id="bkRestore">Restore</button><label class="ghost" id="bkPick" style="display:inline-flex;align-items:center;cursor:pointer">Restore from file<input type="file" id="bkIn" accept=".json,application/json" hidden></label></div>
+  </div>
+</section>
+
+<style>
+.help{max-width:70ch}
+.help ul{padding-left:20px}.help li{margin:5px 0}
+.help h2{font-weight:600;font-size:26px;margin-bottom:10px}
+.help h3{font-size:18px;margin:20px 0 6px}
+.help ol{padding-left:20px}
+.help li{margin:5px 0}
+.help a{color:var(--acc)}
+.help code{background:var(--panel);padding:2px 6px;border-radius:6px;overflow-wrap:anywhere}
+</style>
+<section class="view help" id="v-help" hidden>
+  <h2>How Anti-Odds works</h2>
+  <p>Pick <b>Football</b> or <b>Basketball</b>, choose a day, and press <b>Run Anti-Odds</b>. Nothing runs before you press it. Your browser reads the day's fixtures, kick-off times, form, league tables and bookmaker prices straight from ESPN's free sports data, works out Anti-Odds' own chances <b>before</b> looking at the odds, and only then compares with the bookies. A run usually takes under a minute: keep the page open until it finishes. This version needs no Claude account and no sign-in.</p>
+  <p>Everything you save (picks, slip, Tracker, Win interval log) is kept in this browser on this device. Use <b>Backup</b> at the bottom of the Tracker to copy it to another phone or computer, and make a backup now and then in case you clear your browser data.</p>
+  <h3>Date check</h3>
+  <p>Every match is checked twice: its kick-off in Lagos time must fall on the day you picked, and a second, separate lookup must confirm the same kick-off and that it hasn't started or been postponed. US basketball played in the evening over there tips off after midnight in Lagos, so it shows under the next day.</p>
+  <h3>Football markets</h3>
+  <ul>
+    <li><b>Wins</b>, <b>Draws</b>: the classic upset picks.</li>
+    <li><b>Double chance</b>: the underdog wins <i>or</i> draws. Only a favourite win loses it. Usually 1.60 to 2.50.</li>
+    <li><b>Draw no bet</b>: the underdog to win, with your stake back on a draw. Usually 2.00 to 4.00.</li>
+    <li><b>GG</b>: both teams score. Its own floor of 1.60.</li>
+    <li><b>Goals</b>: Over 1.5, Over 2.5 and Under 2.5. Over 1.5 always shows, even though it rarely pays 1.60.</li>
+  </ul>
+  <p>Double chance and draw no bet odds are estimated from the 1X2 prices (marked <i>approx.</i>), so check your bookmaker's price.</p>
+  <h3>Basketball markets</h3>
+  <ul>
+    <li><b>Overs</b> and <b>Unders</b>: total points against the bookmaker's line, usually around 1.85 to 1.95.</li>
+    <li><b>Spread</b>: a team with its points handicap, around 1.90.</li>
+    <li><b>Upset wins</b>: the underdog to win outright.</li>
+  </ul>
+  <p>In basketball Anti-Odds builds its own projection from points scored and allowed, home and road splits and the last 10 games, then lets it move the bookmaker's line only by a few points, because college teams' schedules vary so much that raw averages mislead. When the feed has no line (often the NBA), the pick tells you the line to look for.</p>
+  <h3>Reading a pick</h3>
+  <p><b>Bookies</b> is the bookmakers' chance with their margin removed; <b>Anti-Odds</b> is the tool's own. <b>Value</b> means Anti-Odds rates it higher than the odds pay for. <b>Lean</b> fills your Top list when there aren't enough value picks. <b>Check price</b> means the feed had no odds: play it only at the "worth it at" odds or better. <b>Popular</b> marks big, widely followed clubs, where public money often makes the favourite's price too short.</p>
+  <p>No tool guarantees results. Stake small, prefer singles, and judge Anti-Odds on your Tracker over weeks.</p>
+</section>
+</main>
+
+<script>
+/* Anti-Odds engine, browser edition. A line-by-line port of anti_odds.py (ESPN edition).
+   Reads ESPN's public feed directly (it allows web pages to read it), builds Anti-Odds' own
+   probabilities first, then compares with the bookmakers. No server, no key. */
+const AO = (() => {
+const BASE = "https://site.api.espn.com/apis/";
+const RHO = -0.10, SHRINK = 4.0, HOME_ADV = 1.12, CAP = 700;
+const LEAGUES = {
+  "eng.1": ["England · Premier League", 1.00], "eng.2": ["England · Championship", 0.74],
+  "eng.3": ["England · League One", 0.60], "eng.4": ["England · League Two", 0.52],
+  "eng.5": ["England · National League", 0.44], "eng.fa": ["England · FA Cup", null],
+  "eng.league_cup": ["England · Carabao Cup", null],
+  "esp.1": ["Spain · LaLiga", 0.95], "esp.2": ["Spain · LaLiga 2", 0.70], "esp.copa_del_rey": ["Spain · Copa del Rey", null],
+  "ita.1": ["Italy · Serie A", 0.93], "ita.2": ["Italy · Serie B", 0.68], "ita.coppa_italia": ["Italy · Coppa Italia", null],
+  "ger.1": ["Germany · Bundesliga", 0.93], "ger.2": ["Germany · 2. Bundesliga", 0.72], "ger.dfb_pokal": ["Germany · DFB-Pokal", null],
+  "fra.1": ["France · Ligue 1", 0.88], "fra.2": ["France · Ligue 2", 0.66], "fra.coupe_de_france": ["France · Coupe de France", null],
+  "ned.1": ["Netherlands · Eredivisie", 0.80], "ned.2": ["Netherlands · Eerste Divisie", 0.58],
+  "por.1": ["Portugal · Primeira Liga", 0.81], "bel.1": ["Belgium · Pro League", 0.76],
+  "tur.1": ["Turkey · Süper Lig", 0.77], "sco.1": ["Scotland · Premiership", 0.68], "sco.2": ["Scotland · Championship", 0.50],
+  "aut.1": ["Austria · Bundesliga", 0.70], "sui.1": ["Switzerland · Super League", 0.70], "gre.1": ["Greece · Super League", 0.68],
+  "den.1": ["Denmark · Superliga", 0.68], "nor.1": ["Norway · Eliteserien", 0.64], "swe.1": ["Sweden · Allsvenskan", 0.62],
+  "usa.1": ["USA · MLS", 0.70], "mex.1": ["Mexico · Liga MX", 0.72], "bra.1": ["Brazil · Série A", 0.78],
+  "arg.1": ["Argentina · Liga Profesional", 0.72], "col.1": ["Colombia · Primera A", 0.60], "chi.1": ["Chile · Primera", 0.56],
+  "ksa.1": ["Saudi Arabia · Pro League", 0.66], "ksa.kings.cup": ["Saudi Arabia · King's Cup", null],
+  "aus.1": ["Australia · A-League", 0.56], "jpn.1": ["Japan · J1 League", 0.66], "rsa.1": ["South Africa · Premiership", 0.52],
+  "nga.1": ["Nigeria · NPFL", 0.45],
+  "uefa.champions": ["UEFA · Champions League", null], "uefa.europa": ["UEFA · Europa League", null],
+  "uefa.europa.conf": ["UEFA · Conference League", null], "conmebol.libertadores": ["CONMEBOL · Libertadores", null],
+  "caf.champions": ["CAF · Champions League", null],
+};
+const BB = {
+  "nba": ["NBA", 2.5, 18.0, 12.5, ""],
+  "mens-college-basketball": ["NCAA men's", 3.5, 16.0, 11.0, "&groups=50&limit=400"],
+  "womens-college-basketball": ["NCAA women's", 3.0, 15.0, 11.5, "&groups=50&limit=400"],
+  "nbl": ["Australia NBL", 3.0, 17.0, 12.0, ""],
+  "wnba": ["WNBA", 2.5, 16.0, 11.5, ""],
+};
+
+/* ---------- helpers */
+let STOP = false;
+class Stopped extends Error {}
+const f1 = x => Number(x).toFixed(1), f0 = x => Number(x).toFixed(0), f2 = x => Number(x).toFixed(2);
+const g = x => String(+Number(x).toFixed(4));
+const sg = x => (x > 0 ? "+" : "") + g(x);
+const r2 = x => Math.round(x * 100) / 100, r4 = x => Math.round(x * 1e4) / 1e4, r3 = x => Math.round(x * 1e3) / 1e3;
+const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+function formPpg(f){ const a = [...(f || "")].filter(c => "WDL".includes(c)); return a.length ? a.reduce((s,c) => s + ({W:3,D:1,L:0})[c], 0) / a.length : null; }
+function ordn(n){ if(n == null) return "?"; n = Math.trunc(n); const t = n % 100; return n + ((t >= 10 && t <= 20) ? "th" : ({1:"st",2:"nd",3:"rd"})[n % 10] || "th"); }
+function americanToDec(s){ const v = parseFloat(String(s ?? "").replace("+", "")); if(!isFinite(v) || v === 0) return null; return v > 0 ? r2(1 + v/100) : r2(1 + 100/-v); }
+function lagosISO(iso){ const t = new Date(iso).getTime(); return new Date(t + 3600e3).toISOString().slice(0, 19) + "+01:00"; }
+const lagosDate = iso => lagosISO(iso).slice(0, 10);
+const ymd = (dateStr, off) => { const d = new Date(dateStr + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + off); return d.toISOString().slice(0,10).replace(/-/g, ""); };
+function erf(x){ // Abramowitz-Stegun 7.1.26 (|err| < 1.5e-7)
+  const s = Math.sign(x); x = Math.abs(x); const t = 1 / (1 + 0.3275911 * x);
+  const y = 1 - (((((1.061405429*t - 1.453152027)*t) + 1.421413741)*t - 0.284496736)*t + 0.254829592) * t * Math.exp(-x*x);
+  return s * y;
+}
+const ncdf = x => 0.5 * (1 + erf(x / Math.SQRT2));
+let REQS = 0;
+async function get(path, tries = 3){
+  for(let i = 0; i < tries; i++){
+    if(STOP) throw new Stopped();
+    try{
+      const r = await fetch(BASE + path, { cache: "no-store" }); REQS++;
+      if(r.status === 400 || r.status === 404) return null;
+      if(r.ok) return await r.json();
+    }catch(e){}
+    await new Promise(res => setTimeout(res, 1500 * (i + 1)));
+  }
+  return null;
+}
+async function pmap(fn, items, workers = 8, onTick){
+  const out = new Array(items.length); let i = 0, done = 0;
+  async function w(){ while(i < items.length){ const k = i++; out[k] = await fn(items[k]); done++; onTick && onTick(done, items.length); if(STOP) throw new Stopped(); } }
+  await Promise.all(Array.from({ length: Math.min(workers, items.length) }, w));
+  return out;
+}
+
+/* ---------- football model */
+const fact = n => { let f = 1; for(let i = 2; i <= n; i++) f *= i; return f; };
+const pois = (k, l) => Math.exp(-l) * l ** k / fact(k);
+function outcomeProbs(lh, la, n = 11){
+  const m = []; for(let i = 0; i < n; i++){ m.push([]); for(let j = 0; j < n; j++) m[i].push(pois(i, lh) * pois(j, la)); }
+  m[0][0] *= 1 - lh*la*RHO; m[0][1] *= 1 + lh*RHO; m[1][0] *= 1 + la*RHO; m[1][1] *= 1 - RHO;
+  let s = 0; for(const row of m) for(const v of row) s += v;
+  let h = 0, d = 0, gg = 0; const tot = new Array(2*n).fill(0);
+  for(let i = 0; i < n; i++) for(let j = 0; j < n; j++){ const v = m[i][j] / s; if(i > j) h += v; if(i === j) d += v; if(i > 0 && j > 0) gg += v; tot[i+j] += v; }
+  return { home: h, draw: d, away: 1 - h - d, gg, over: L => tot.reduce((a, p, k) => a + (k > L ? p : 0), 0) };
+}
+
+async function loadTables(codes, tick){
+  const teams = {};
+  const res = await pmap(async c => [c, await get(`v2/sports/soccer/${c}/standings`)], codes, 8, tick);
+  for(const [code, d] of res){
+    if(!d) continue;
+    const strength = LEAGUES[code][1], rows = [];
+    for(const ch of d.children || []) rows.push(...(((ch.standings || {}).entries) || []));
+    const stats = [];
+    for(const r of rows){ const s = {}; for(const x of r.stats || []) s[x.name] = x.value; const gp = s.gamesPlayed || 0; if(gp) stats.push([r.team, s, gp]); }
+    const gpSum = stats.reduce((a, x) => a + x[2], 0);
+    if(gpSum < 20) continue;
+    const mu = stats.reduce((a, x) => a + (x[1].pointsFor || 0), 0) / gpSum;
+    if(mu <= 0) continue;
+    for(const [t, s, gp] of stats){
+      const F = s.pointsFor || 0, A = s.pointsAgainst || 0;
+      teams[String(t.id)] = { name: t.displayName, league: code, strength, mu, rank: s.rank, points: s.points, played: gp,
+        w: s.wins, d: s.ties, l: s.losses, gf: F, ga: A, ppg: (3*(s.wins||0) + (s.ties||0)) / gp,
+        att: ((F + SHRINK*mu) / (gp + SHRINK)) / mu, def: ((A + SHRINK*mu) / (gp + SHRINK)) / mu };
+    }
+  }
+  return teams;
+}
+
+function parseEvent(code, e){
+  const c = (e.competitions || [{}])[0] || {};
+  const comp = {}; for(const x of c.competitors || []) comp[x.homeAway] = x;
+  if(!comp.home || !comp.away) return null;
+  const st = ((c.status || e.status || {}).type) || {};
+  const o = (c.odds || [null])[0] || {}, ml = o.moneyline || {};
+  const price = (side, when) => americanToDec((((ml[side] || {})[when]) || {}).odds);
+  let odds = {}, opens = {};
+  for(const k of ["home","draw","away"]){ odds[k] = price(k, "close") || price(k, "open"); opens[k] = price(k, "open"); }
+  if(!Object.values(odds).every(Boolean)){ odds = null; opens = null; }
+  let tot = null; const t = o.total || {};
+  const ov_ = (t.over || {}), un_ = (t.under || {});
+  const line = parseFloat(String(((ov_.close || ov_.open || {}).line) ?? "").replace(/^[ou]/, ""));
+  const ov = americanToDec((ov_.close || ov_.open || {}).odds), un = americanToDec((un_.close || un_.open || {}).odds);
+  if(isFinite(line) && ov && un) tot = { line, over: ov, under: un };
+  const H = comp.home, A = comp.away;
+  return { eid: String(e.id), lg: code, date: e.date, state: st.state, status: st.name,
+    home: { id: String(H.team.id), name: H.team.displayName, form: H.form || "" },
+    away: { id: String(A.team.id), name: A.team.displayName, form: A.form || "" },
+    odds, open: opens, tot, provider: (o.provider || {}).name || null };
+}
+
+async function confirm(sport, ev){
+  const d = await get(`site/v2/sports/${sport}/${ev.lg}/summary?event=${ev.eid}`);
+  try{ const c = d.header.competitions[0]; return lagosISO(c.date) === lagosISO(ev.date) && (((c.status || {}).type) || {}).state === "pre"; }
+  catch(e){ return false; }
+}
+
+function reasonsFor(kind, side, ev, ht, at, lh, la, P){
+  const hn = ev.home.name, an = ev.away.name, tm = { home: ht, away: at }, R = [];
+  const fav = ev.odds ? (ev.odds.home <= ev.odds.away ? "home" : "away") : (P.home >= P.away ? "home" : "away");
+  const dog = fav === "home" ? "away" : "home";
+  if(kind === "gg"){
+    R.push(`${hn} score ${f1(ht.gf/ht.played)} and concede ${f1(ht.ga/ht.played)} a game; ${an} score ${f1(at.gf/at.played)} and concede ${f1(at.ga/at.played)}.`);
+    R.push(`Anti-Odds expects about ${f1(lh)} goals for ${hn} and ${f1(la)} for ${an}.`);
+    return [R, `One clean sheet kills it, and ${lh < la ? hn : an} are the side more likely to draw a blank.`];
+  }
+  const T = kind === "win" ? side : dog, O = T === "home" ? "away" : "home";
+  const tn = ev[T].name, on = ev[O].name, tt = tm[T], ot = tm[O];
+  const op = formPpg(ev[O].form), tp = formPpg(ev[T].form);
+  if(op != null && op < ot.ppg - 0.3) R.push(`${on} are out of form: ${ev[O].form} (${f1(op)} pts a game lately against ${f1(ot.ppg)} over the season).`);
+  if(tp != null && tp > tt.ppg + 0.3) R.push(`${tn} are improving: ${ev[T].form} (${f1(tp)} pts a game lately against ${f1(tt.ppg)} over the season).`);
+  else if(tp != null && tp >= 2.0) R.push(`${tn} are in good form: ${ev[T].form}.`);
+  if(ev.odds && ev.open){
+    const o0 = ev.open[O], o1 = ev.odds[O];
+    if(o0 && o1 && o1 >= o0 * 1.08) R.push(`The bookies are cooling on ${on}: their price drifted from ${f2(o0)} to ${f2(o1)}.`);
+    const t0 = ev.open[T], t1 = ev.odds[T];
+    if(t0 && t1 && t1 <= t0 / 1.08) R.push(`Money is coming for ${tn}: their price shortened from ${f2(t0)} to ${f2(t1)}.`);
+  }
+  if(ot.ga / ot.played >= 1.4) R.push(`${on} leak goals: ${f1(ot.ga/ot.played)} conceded a game.`);
+  if(tt.league === ot.league && tt.points != null && ot.points != null){
+    const gap = Math.abs(tt.points - ot.points);
+    if(T === dog && gap <= 6) R.push(`Only ${f0(gap)} point${gap !== 1 ? "s separate" : " separates"} them (${tn} ${ordn(tt.rank)}, ${on} ${ordn(ot.rank)}).`);
+    else if(T === fav && gap >= 10) R.push(`${tn} sit ${f0(gap)} points above ${on} (${ordn(tt.rank)} against ${ordn(ot.rank)}).`);
+  }
+  if(tt.league !== ot.league && (tt.strength || 0) > (ot.strength || 0)) R.push(`${tn} play a level higher: ${LEAGUES[tt.league][0].split(" · ")[1]} against ${LEAGUES[ot.league][0].split(" · ")[1]}.`);
+  let risk;
+  if(kind === "draw"){ R.push(`Anti-Odds expects a tight game: about ${f1(lh)} goals to ${f1(la)}.`); risk = "A single goal settles it, and draws are the hardest result to call."; }
+  else { R.push(`Anti-Odds expects about ${f1(lh)} goals for ${hn} and ${f1(la)} for ${an}.`);
+    risk = T === dog ? `${on} are the bookies' favourites and may simply be better on the day.` : `${on} could sit deep and frustrate them; a draw is the main danger.`; }
+  return [R.slice(0, 4), risk];
+}
+function goalsReasons(side, line, ev, ht, at, lh, la, p){
+  const hn = ev.home.name, an = ev.away.name;
+  const R = [`${hn} score ${f1(ht.gf/ht.played)} and concede ${f1(ht.ga/ht.played)} a game; ${an} score ${f1(at.gf/at.played)} and concede ${f1(at.ga/at.played)}.`,
+             `Anti-Odds expects about ${f1(lh + la)} goals in total (${f1(lh)} for ${hn}, ${f1(la)} for ${an}).`];
+  if(side === "over"){ R.push(`Anti-Odds gives ${f0(p*100)}% for ${Math.trunc(line + 0.5)} or more goals.`); return [R, "An early red card, a cagey cup tie or a keeper's day off the scoresheet can keep it low."]; }
+  R.push(`Anti-Odds gives ${f0(p*100)}% for ${Math.trunc(line - 0.5)} goals or fewer.`); return [R, "One early goal can open the game up."];
+}
+
+async function runFootball(date, log){
+  const t0 = Date.now(); REQS = 0;
+  const days = [ymd(date, -1), ymd(date, 0)];
+  log(`Reading fixtures from ${Object.keys(LEAGUES).length} competitions…`, 0.05);
+  const jobs = []; for(const c in LEAGUES) for(const y of days) jobs.push([c, y]);
+  const sbs = await pmap(async ([c, y]) => [c, ((await get(`site/v2/sports/soccer/${c}/scoreboard?dates=${y}`)) || {}).events || []], jobs, 10,
+    (d, n) => log(`Reading fixtures… ${d} of ${n} lists`, 0.05 + 0.3 * d / n));
+  const seen = new Set(), events = [];
+  for(const [code, evs] of sbs) for(const e of evs){ const ev = parseEvent(code, e); if(!ev || seen.has(ev.eid)) continue; seen.add(ev.eid); events.push(ev); }
+  const listed = events.length;
+  const up = events.filter(e => e.date && lagosDate(e.date) === date && e.state === "pre");
+  const ok = await pmap(ev => confirm("soccer", ev), up, 10, (d, n) => log(`Double-checking dates… ${d} of ${n} matches`, 0.35 + 0.35 * d / n));
+  const confirmed = up.filter((e, i) => ok[i]);
+  const domestic = Object.keys(LEAGUES).filter(c => LEAGUES[c][1] != null);
+  const teams = await loadTables(domestic, (d, n) => log(`Loading league tables… ${d} of ${n}`, 0.7 + 0.25 * d / n));
+  log("Working out the picks…", 0.96);
+  const cands = []; let modelled = 0, priced = 0;
+  for(const ev of confirmed){
+    const ht = teams[ev.home.id], at = teams[ev.away.id];
+    if(!ht || !at || !ht.strength || !at.strength) continue;
+    const cross = ht.league !== at.league;
+    const [sh, sa] = cross ? [ht.strength, at.strength] : [1, 1];
+    const mu = cross ? (ht.mu + at.mu) / 2 : ht.mu;
+    const fm = (t, f) => { const p = formPpg(f); return p == null ? 1 : clamp(1 + 0.05 * (p - t.ppg), 0.9, 1.1); };
+    let lh = mu * HOME_ADV * ht.att * at.def * (sh / sa) ** 0.9 * fm(ht, ev.home.form);
+    let la = mu * (2 - HOME_ADV) * at.att * ht.def * (sa / sh) ** 0.9 * fm(at, ev.away.form);
+    lh = clamp(lh, 0.15, 4.5); la = clamp(la, 0.15, 4.5);
+    const P = outcomeProbs(lh, la); modelled++;
+    const o = ev.odds; let fair = null;
+    if(o){ priced++; const inv = 1/o.home + 1/o.draw + 1/o.away; fair = { home: (1/o.home)/inv, draw: (1/o.draw)/inv, away: (1/o.away)/inv }; }
+    const dq = clamp((Math.min(ht.played, at.played) - 3) / 12, 0, 1) * (cross ? 0.85 : 1);
+    const base = { fid: ev.eid, lg: ev.lg, sport: "football", league: LEAGUES[ev.lg][0], home: ev.home.name, away: ev.away.name,
+      kickoff: lagosISO(ev.date), xg: [r2(lh), r2(la)], books: ev.provider, odds1x2: o ? [o.home, o.draw, o.away] : null, checked: true };
+    const fav = o ? (o.home <= o.away ? "home" : "away") : (P.home >= P.away ? "home" : "away");
+    const dog = fav === "home" ? "away" : "home";
+    const tt = ev.tot, M = [];
+    for(const s of ["home", "away"]) M.push(["win", s, `${ev[s].name} to win`, P[s], o && o[s], fair && fair[s], s !== fav, false, null, 0]);
+    M.push(["draw", "draw", "Draw", P.draw, o && o.draw, fair && fair.draw, true, false, null, 0]);
+    M.push(["gg", "gg", "Both teams to score (GG)", P.gg, null, null, false, false, null, 0]);
+    M.push(["dc", "dc_" + dog, `${ev[dog].name} or draw (double chance)`, P[dog] + P.draw, o && r2(1 / (1/o[dog] + 1/o.draw)), fair && (fair[dog] + fair.draw), true, true, null, 0]);
+    M.push(["dnb", "dnb_" + dog, `${ev[dog].name} draw no bet`, P[dog] / Math.max(1e-6, 1 - P.draw), o && r2(o[dog] * (1 - 1/o.draw)), fair && fair[dog] / Math.max(1e-6, 1 - fair.draw), true, true, null, P.draw]);
+    M.push(["goals", "over", "Over 1.5 goals", P.over(1.5), tt && tt.line === 1.5 ? tt.over : null, null, false, false, 1.5, 0]);
+    const L = tt ? tt.line : 2.5; let fo, fu;
+    if(tt){ const inv2 = 1/tt.over + 1/tt.under; fo = (1/tt.over)/inv2; fu = (1/tt.under)/inv2; }
+    if(!tt || P.over(L) >= fo) M.push(["goals", "over", `Over ${g(L)} goals`, P.over(L), tt && tt.over, tt && fo, false, false, L, 0]);
+    else M.push(["goals", "under", `Under ${g(L)} goals`, 1 - P.over(L), tt.under, fu, false, false, L, 0]);
+    const ids = new Set();
+    for(const [kind, side, label, p, price0, bp, upset, est, line, push] of M){
+      const cid = `${ev.eid}-${side}` + (line != null ? g(line) : "");
+      if(ids.has(cid)) continue; ids.add(cid);
+      const price = price0 || null;
+      let reasons, risk;
+      if(kind === "goals") [reasons, risk] = goalsReasons(side, line, ev, ht, at, lh, la, p);
+      else {
+        const rk = (kind === "dc" || kind === "dnb") ? "win" : kind, rside = (kind === "dc" || kind === "dnb") ? dog : (kind === "win" ? side : null);
+        [reasons, risk] = reasonsFor(rk, rside, ev, ht, at, lh, la, P);
+        if(kind === "dc") risk = `${ev[fav].name} winning is the only way this loses.`;
+        if(kind === "dnb") risk = `Your stake comes back on a draw; it loses only if ${ev[fav].name} win.`;
+      }
+      if(Math.min(ht.played, at.played) < 6) risk += " Few games played this season, so the numbers are shaky.";
+      const minPrice = p > 0.02 ? r2(1.08 / p) : null;
+      let edge, conf, score;
+      if(price){
+        edge = push ? (P[dog] * price + push - 1) : p * price - 1;
+        if(edge > 0.6) risk += " The gap with the bookies is unusually big: check team news before playing.";
+        conf = dq * (edge > 0.6 ? 0.5 : 1);
+        const bpp = bp || 1 / price;
+        score = ((0.5*p + 0.5*bpp) * price - 1) * (0.5 + 0.5*conf);
+      } else { edge = null; conf = dq * 0.8; score = -1 + p * (0.5 + 0.5*conf) * ((kind === "gg" || kind === "goals") ? 0.6 : 0.5); }
+      cands.push(Object.assign({}, base, { id: cid, sport: "football", cat: kind, side, line, pick: label,
+        odds: price, est: !!(est && price), min_odds: minPrice, best: price, book_p: bp == null ? null : r4(bp), model_p: r4(p),
+        edge: edge == null ? null : r4(edge), conf: r3(conf), conf_label: conf >= 0.7 ? "High" : conf >= 0.4 ? "Medium" : "Low",
+        upset, score: r4(score), reasons, risk }));
+    }
+  }
+  cands.sort((a, b) => b.score - a.score);
+  const items = cands.slice(0, CAP);
+  return { meta: { status: "done", date, sport: "football", mode: "browser", source: "ESPN", finishedAt: lagosISO(new Date().toISOString()),
+    seconds: Math.round((Date.now() - t0) / 1000), requests: REQS,
+    summary: { listed, notStarted: up.length, confirmed: confirmed.length, modelled, priced, candidates: items.length, value: items.filter(c => c.edge != null && c.edge > 0).length } }, items };
+}
+
+/* ---------- basketball */
+async function bbTables(code){
+  const d = await get(`v2/sports/basketball/${code}/standings`); const teams = {}, rows = [];
+  const walk = node => { for(const e of ((node.standings || {}).entries || [])) rows.push(e); for(const ch of node.children || []) walk(ch); };
+  if(d) walk(d);
+  for(const e of rows){
+    const st = {}; for(const x of e.stats || []){ const k = x.type || x.name; if(!(k in st)) st[k] = x; }
+    const v = k => { const x = st[k]; const n = x && x.value != null ? parseFloat(x.value) : NaN; return isFinite(n) ? n : null; };
+    const rec = k => { const x = st[k]; if(!x) return null; const p = String(x.displayValue || x.summary || "").split("-").map(Number); return p.length >= 2 && p.slice(0,2).every(Number.isInteger) ? [p[0], p[1]] : null; };
+    const w = v("wins") || 0, l = v("losses") || 0, gp = w + l;
+    if(!gp || v("avgpointsfor") == null) continue;
+    teams[String(e.team.id)] = { name: e.team.displayName, gp, w, l, pf: v("avgpointsfor"), pa: v("avgpointsagainst"),
+      hpf: v("home_avgpointsfor"), hpa: v("home_avgpointsagainst"), rpf: v("road_avgpointsfor"), rpa: v("road_avgpointsagainst"),
+      home: rec("home"), road: rec("road"), l10: rec("lasttengames"), streak: (st.streak || {}).displayValue };
+  }
+  return teams;
+}
+function bbParse(code, e){
+  const c = (e.competitions || [{}])[0] || {}; const comp = {}; for(const x of c.competitors || []) comp[x.homeAway] = x;
+  if(!comp.home || !comp.away) return null;
+  const st = ((c.status || {}).type) || {}, o = (c.odds || [null])[0] || {};
+  const dec = (node, side) => { const n = ((node || {})[side]) || {}; return americanToDec((n.close || n.open || {}).odds); };
+  const ln = (node, side) => { const n = ((node || {})[side]) || {}; const v = parseFloat(String(((n.close || n.open || {}).line) ?? "").replace(/^[ou+]/, "")); return isFinite(v) ? v : null; };
+  const tot = o.total || {}, ps = o.pointSpread || {}, ml = o.moneyline || {};
+  return { eid: String(e.id), lg: code, date: e.date, state: st.state,
+    home: { id: String(comp.home.team.id), name: comp.home.team.displayName }, away: { id: String(comp.away.team.id), name: comp.away.team.displayName },
+    total: { line: ln(tot, "over"), over: dec(tot, "over"), under: dec(tot, "under") },
+    spread: { home_line: ln(ps, "home"), away_line: ln(ps, "away"), home: dec(ps, "home"), away: dec(ps, "away") },
+    ml: { home: dec(ml, "home"), away: dec(ml, "away") }, provider: (o.provider || {}).name || null };
+}
+async function runBasketball(date, log){
+  const t0 = Date.now(); REQS = 0;
+  const days = [ymd(date, -1), ymd(date, 0)], jobs = [];
+  for(const c in BB) for(const y of days) jobs.push([c, y]);
+  log("Reading basketball fixtures…", 0.05);
+  const sbs = await pmap(async ([c, y]) => [c, ((await get(`site/v2/sports/basketball/${c}/scoreboard?dates=${y}${BB[c][4]}`)) || {}).events || []], jobs, 10,
+    (d, n) => log(`Reading fixtures… ${d} of ${n} lists`, 0.05 + 0.2 * d / n));
+  const seen = new Set(), events = [];
+  for(const [code, evs] of sbs) for(const e of evs){ const ev = bbParse(code, e); if(ev && !seen.has(ev.eid)){ seen.add(ev.eid); events.push(ev); } }
+  const listed = events.length;
+  const up = events.filter(e => e.date && lagosDate(e.date) === date && e.state === "pre");
+  const ok = await pmap(ev => confirm("basketball", ev), up, 10, (d, n) => log(`Double-checking dates… ${d} of ${n} games`, 0.25 + 0.55 * d / n));
+  const confEv = up.filter((e, i) => ok[i]);
+  log("Loading team stats…", 0.82);
+  const tables = {};
+  for(const c of new Set(confEv.map(e => e.lg))) tables[c] = await bbTables(c);
+  log("Working out the picks…", 0.95);
+  const cands = []; let modelled = 0, priced = 0; const Z = 0.151;
+  for(const ev of confEv){
+    const T = tables[ev.lg] || {}, ht = T[ev.home.id], at = T[ev.away.id];
+    if(!ht || !at) continue;
+    const [name, HA, SDT, SDM] = BB[ev.lg];
+    const vals = Object.values(T), Lg = vals.reduce((a, t) => a + t.pf, 0) / vals.length, k = 4;
+    const sh = (x, gp, avg) => (x * gp + avg * k) / (gp + k);
+    const hpf = sh(0.6 * (ht.hpf || ht.pf) + 0.4 * ht.pf, ht.gp, Lg), hpa = sh(0.6 * (ht.hpa || ht.pa) + 0.4 * ht.pa, ht.gp, Lg);
+    const apf = sh(0.6 * (at.rpf || at.pf) + 0.4 * at.pf, at.gp, Lg), apa = sh(0.6 * (at.rpa || at.pa) + 0.4 * at.pa, at.gp, Lg);
+    let eh = hpf * apa / Lg, ea = apf * hpa / Lg;
+    const l10adj = t => { if(!t.l10) return 0; const [w, l] = t.l10; return clamp(((w / Math.max(1, w + l)) - t.w / t.gp) * 4, -1.5, 1.5); };
+    let margin = (eh - ea) + ((ht.hpf && at.rpf) ? HA * 0.4 : HA) + l10adj(ht) - l10adj(at);
+    let total = eh + ea;
+    const college = ev.lg.includes("college"), tl0 = ev.total, sp0 = ev.spread, ml0 = ev.ml, wm = college ? 0.3 : 0.4;
+    if(tl0.line) total = tl0.line + 0.45 * clamp(total - tl0.line, -12, 12);
+    if(sp0.home_line != null){ const mk = -sp0.home_line; margin = mk + wm * clamp(margin - mk, -10, 10); }
+    else if(ml0.home && ml0.away){
+      const ph = (1/ml0.home) / (1/ml0.home + 1/ml0.away); let lo = -60, hi = 60;
+      for(let i = 0; i < 60; i++){ const mid = (lo + hi) / 2; if(ncdf(mid / SDM) < ph) lo = mid; else hi = mid; }
+      margin = lo + wm * clamp(margin - lo, -10, 10);
+    } else if(college) margin = null;
+    const marginOk = margin != null; if(!marginOk) margin = 0;
+    eh = (total + margin) / 2; ea = (total - margin) / 2; modelled++;
+    const dq = clamp((Math.min(ht.gp, at.gp) - 2) / 12, 0, 1) * (college ? 0.8 : 1);
+    const base = { fid: ev.eid, lg: ev.lg, sport: "basketball", league: `Basketball · ${name}`, home: ev.home.name, away: ev.away.name,
+      kickoff: lagosISO(ev.date), xg: [Math.round(eh*10)/10, Math.round(ea*10)/10], books: ev.provider, checked: true };
+    const hn = ev.home.name, an = ev.away.name;
+    const facts = [`${hn} score ${f1(ht.pf)} and allow ${f1(ht.pa)} a game; ${an} score ${f1(at.pf)} and allow ${f1(at.pa)}.`,
+      `Anti-Odds projects ${f0(eh)}–${f0(ea)} (${f1(total)} total points` + (marginOk ? `, ${margin >= 0 ? hn : an} by ${f1(Math.abs(margin))}).` : ").")];
+    const tl = ev.total, mk = [];
+    if(tl.line && tl.over && tl.under){
+      priced++; const inv = 1/tl.over + 1/tl.under, po = 1 - ncdf((tl.line - total) / SDT);
+      if(po >= (1/tl.over)/inv) mk.push(["over", "over", `Over ${g(tl.line)} points`, po, tl.over, (1/tl.over)/inv, tl.line, false]);
+      else mk.push(["under", "under", `Under ${g(tl.line)} points`, 1 - po, tl.under, (1/tl.under)/inv, tl.line, false]);
+    } else {
+      const usual = ((ht.pf + ht.pa) + (at.pf + at.pa)) / 2;
+      if(total >= usual){ const lo = Math.round(total - Z*SDT - 0.5) + 0.5; mk.push(["over", "over", `Over ${g(lo)} points or lower line`, 0.56, null, null, lo, false]); facts.push(`These teams' games usually total ${f0(usual)}; Anti-Odds expects more (${f0(total)}).`); }
+      else { const hi = Math.round(total + Z*SDT - 0.5) + 0.5; mk.push(["under", "under", `Under ${g(hi)} points or higher line`, 0.56, null, null, hi, false]); facts.push(`These teams' games usually total ${f0(usual)}; Anti-Odds expects fewer (${f0(total)}).`); }
+    }
+    const sp = ev.spread;
+    if(marginOk){
+      if(sp.home_line != null && sp.home && sp.away){
+        const inv = 1/sp.home + 1/sp.away, ph = ncdf((margin + sp.home_line) / SDM);
+        const dog = sp.home_line > 0 ? "home" : "away", lean = ph >= (1/sp.home)/inv ? "home" : "away";
+        for(const [side, line, pr, p] of [["home", sp.home_line, sp.home, ph], ["away", sp.away_line, sp.away, 1 - ph]])
+          if(side === lean) mk.push(["spread", "spread_" + side, `${ev[side].name} ${sg(line)}`, p, pr, (1/pr)/inv, line, side === dog]);
+      } else {
+        const ln_ = Math.round(-margin * 2) / 2;
+        for(const [side, line] of [["home", ln_], ["away", -ln_]])
+          if(line > 0) mk.push(["spread", "spread_" + side, `${ev[side].name} +${g(Math.max(0.5, line - 1))} or more`, 0.56, null, null, Math.max(0.5, line - 1), true]);
+      }
+      const pwh = ncdf(margin / SDM), mlh = ev.ml.home, mla = ev.ml.away;
+      for(const [side, p, pr] of [["home", pwh, mlh], ["away", 1 - pwh, mla]]){
+        const fair = (mlh && mla && pr) ? (1/pr) / (1/mlh + 1/mla) : null;
+        const favH = (mlh && mla) ? mlh <= mla : pwh >= 0.5;
+        if((side === "away") === favH) mk.push(["ml", side, `${ev[side].name} to win`, p, pr || null, fair, null, true]);
+      }
+    }
+    for(const [cat, side, label, p, price, bp, line, upset] of mk){
+      let edge, conf, score;
+      if(price){ edge = p * price - 1; conf = dq * (edge > 0.4 ? 0.5 : 1); score = ((0.5*p + 0.5*(bp || 1/price)) * price - 1) * (0.5 + 0.5*conf); }
+      else { edge = null; conf = dq * 0.7; score = -1 + 0.3 * conf; }
+      let risk = ({ over: "A slow pace or a cold shooting night keeps it under.", under: "Overtime or a hot shooting night blows past the line.",
+        spread: "A late run from the favourite covers the points.", ml: "The favourite is still more likely to win; this is a price play." })[cat];
+      if(price == null && ["over","under","spread"].includes(cat)) risk = "The feed had no bookmaker line: only play it if your bookmaker's line is at least as good as shown, at odds around 1.85 or more. " + risk;
+      if(dq < 0.4) risk += " Early in the season, so the numbers are shaky.";
+      const extra = [];
+      if((cat === "over" || cat === "under") && price) extra.push(`The bookmaker line is ${g(line)}; Anti-Odds is ${f1(Math.abs(total - line))} points ${total > line ? "above" : "below"} it.`);
+      if(cat === "spread" || cat === "ml"){ const t_ = side.endsWith("home") ? ht : at; if(t_.l10) extra.push(`${ev[side.endsWith("home") ? "home" : "away"].name} are ${t_.l10[0]}-${t_.l10[1]} in their last 10 (streak ${t_.streak}).`); }
+      cands.push(Object.assign({}, base, { id: `${ev.eid}-${side}` + (line != null ? g(line) : ""), cat, side, line, pick: label,
+        odds: price || null, est: false, min_odds: (price || cat === "ml") ? r2(1.08 / p) : 1.85, best: price || null,
+        book_p: bp == null ? null : r4(bp), model_p: r4(p), edge: edge == null ? null : r4(edge), conf: r3(conf),
+        conf_label: conf >= 0.7 ? "High" : conf >= 0.4 ? "Medium" : "Low", upset, score: r4(score), reasons: facts.concat(extra).slice(0, 4), risk }));
+    }
+  }
+  cands.sort((a, b) => b.score - a.score);
+  const items = cands.slice(0, CAP);
+  return { meta: { status: "done", date, sport: "basketball", mode: "browser", source: "ESPN", finishedAt: lagosISO(new Date().toISOString()),
+    seconds: Math.round((Date.now() - t0) / 1000), requests: REQS,
+    summary: { listed, notStarted: up.length, confirmed: confEv.length, modelled, priced, candidates: items.length, value: items.filter(c => c.edge != null && c.edge > 0).length } }, items };
+}
+
+/* ---------- results */
+function grade(side, line, h, a){
+  switch(side){
+    case "home": return h > a ? "won" : "lost";
+    case "away": return a > h ? "won" : "lost";
+    case "draw": return h === a ? "won" : "lost";
+    case "gg": return h > 0 && a > 0 ? "won" : "lost";
+    case "over": return h + a > line ? "won" : h + a === line ? "void" : "lost";
+    case "under": return h + a < line ? "won" : h + a === line ? "void" : "lost";
+    case "dc_home": return h >= a ? "won" : "lost";
+    case "dc_away": return a >= h ? "won" : "lost";
+    case "dnb_home": return h === a ? "void" : h > a ? "won" : "lost";
+    case "dnb_away": return h === a ? "void" : a > h ? "won" : "lost";
+    case "spread_home": { const m = h + line - a; return m > 0 ? "won" : m === 0 ? "void" : "lost"; }
+    case "spread_away": { const m = a + line - h; return m > 0 ? "won" : m === 0 ? "void" : "lost"; }
+  }
+  return null;
+}
+async function settleOne(s){
+  if(!s.lg || !s.fid) return null;
+  const sport = s.sport === "basketball" ? "basketball" : "soccer";
+  const d = await get(`site/v2/sports/${sport}/${s.lg}/summary?event=${s.fid}`);
+  try{
+    const c = d.header.competitions[0], st = ((c.status || {}).type) || {}, nm = st.name || "";
+    if(/POSTPONED|CANCELED|ABANDONED/.test(nm)) return { result: "void", score: st.description || "void" };
+    if(!st.completed) return null;
+    const sc = {}; for(const x of c.competitors) sc[x.homeAway] = Math.trunc(parseFloat(x.score || 0));
+    const r = grade(s.side, s.line, sc.home, sc.away);
+    return r ? { result: r, score: `${sc.home}-${sc.away}` } : null;
+  }catch(e){ return null; }
+}
+async function settle(saved, sys, tick){
+  const out = {}, outSys = {};
+  const todo = saved.filter(s => (s.result || "pending") === "pending");
+  const legs = [];
+  for(const it of sys.filter(x => (x.result || "pending") === "pending"))
+    (it.legs || []).forEach((lg, i) => { if((lg.result || "pending") === "pending") legs.push([it.id, i, lg]); });
+  const all = todo.map(s => ["s", s]).concat(legs.map(l => ["l", l]));
+  const res = await pmap(async ([k, v]) => [k, v, await settleOne(k === "s" ? v : v[2])], all, 8, tick);
+  for(const [k, v, r] of res){ if(!r) continue; if(k === "s") out[v.id] = r; else { (outSys[v[0]] = outSys[v[0]] || {})[v[1]] = r; } }
+  const sysOut = {};
+  for(const it of sys.filter(x => (x.result || "pending") === "pending")){
+    const legRes = (it.legs || []).map((lg, i) => (outSys[it.id] || {})[i] || (lg.result && lg.result !== "pending" ? { result: lg.result, score: lg.score } : null));
+    const lr = legRes.map(r => r ? r.result : "pending");
+    const overall = lr.includes("lost") ? "lost" : lr.includes("pending") ? "pending" : lr.every(r => r === "void") ? "void" : "won";
+    sysOut[it.id] = { result: overall, legResults: lr, legScores: legRes.map(r => r ? r.score : null) };
+  }
+  return { saved: out, sys: sysOut };
+}
+
+return {
+  run: (sport, date, log) => { STOP = false; return sport === "basketball" ? runBasketball(date, log) : runFootball(date, log); },
+  settle: (saved, sys, tick) => { STOP = false; return settle(saved, sys, tick); },
+  stop: () => { STOP = true; }, Stopped, grade, outcomeProbs, ncdf, lagosISO,
+};
+})();
+if(typeof module !== "undefined") module.exports = AO;
+
+</script>
+<script>
+/* Standalone runtime: stands in for Claude's storage and background runs.
+   Storage: IndexedDB on this device (with an in-memory copy). Runs: the Anti-Odds engine in this page. */
+(function(){
+const DBN = "anti-odds", ST = "docs";
+const mem = new Map(), subs = [];
+let idb = null;
+const ready = new Promise(res => {
+  let req;
+  try{ req = indexedDB.open(DBN, 1); }catch(e){ return res(); }
+  req.onupgradeneeded = () => req.result.createObjectStore(ST);
+  req.onerror = () => res();
+  req.onsuccess = () => {
+    idb = req.result;
+    const tx = idb.transaction(ST, "readonly"), store = tx.objectStore(ST), cur = store.openCursor();
+    cur.onsuccess = () => { const c = cur.result; if(c){ mem.set(c.key, c.value); c.continue(); } else res(); };
+    cur.onerror = () => res();
+  };
+});
+function persist(p, v){
+  if(!idb) return;
+  try{ const tx = idb.transaction(ST, "readwrite"); v === undefined ? tx.objectStore(ST).delete(p) : tx.objectStore(ST).put(v, p); }catch(e){}
+}
+let pending = false;
+function notify(){ if(pending) return; pending = true; setTimeout(() => { pending = false; for(const s of subs) s.fire(); }, 0); }
+const clone = v => v == null ? v : JSON.parse(JSON.stringify(v));
+const snap = (p, v) => ({ id: p.split("/").pop(), exists: v != null, data: () => clone(v), metadata: { fromCache: false } });
+const inColl = (c, p) => p.startsWith(c + "/") && p.split("/").length === c.split("/").length + 1;
+const coll = c => [...mem.entries()].filter(([p]) => inColl(c, p)).map(([p, v]) => snap(p, v));
+function put(p, v){ if(v == null){ mem.delete(p); persist(p); } else { mem.set(p, clone(v)); persist(p, clone(v)); } notify(); }
+const db = {
+  doc: p => ({
+    get: async () => snap(p, mem.get(p)),
+    set: async v => put(p, v),
+    update: async v => put(p, Object.assign({}, mem.get(p) || {}, v)),
+    delete: async () => put(p, null),
+    onSnapshot: (cb) => { const s = { fire: () => cb(snap(p, mem.get(p))) }; subs.push(s); setTimeout(s.fire, 0); return () => subs.splice(subs.indexOf(s), 1); },
+  }),
+  collection: c => {
+    const q = (f) => ({
+      get: async () => ({ docs: coll(c).filter(d => !f || f(d.data())) }),
+      onSnapshot: cb => { const s = { fire: () => cb({ docs: coll(c).filter(d => !f || f(d.data())) }) }; subs.push(s); setTimeout(s.fire, 0); return () => subs.splice(subs.indexOf(s), 1); },
+    });
+    return Object.assign(q(null), { where: (fld, op, val) => q(d => d && d[fld] === val) });
+  },
+};
+window.__AO_DB = { mem, put, ready };
+
+/* background jobs (what the Claude task used to do) */
+const P = sp => sp === "basketball" ? "bb-" : "";
+let running = null;
+async function runJob(date, sport){
+  const prev = mem.get("run/meta") || {};
+  let last = 0;
+  const log = (note, frac) => {
+    const now = Date.now(); if(now - last < 350 && frac < 0.99) return; last = now;
+    const m = mem.get("run/meta"); if(!m || m.status === "cancelled") return;
+    put("run/meta", Object.assign({}, m, { status: "running", date, sport, note: `${note} (${Math.round((frac||0)*100)}%)` }));
+  };
+  // watch for the Stop button
+  const watch = { fire: () => { const m = mem.get("run/meta"); if(m && m.status === "cancelled" && m.date === date) AO.stop(); } };
+  subs.push(watch);
+  try{
+    const { meta, items } = await AO.run(sport, date, log);
+    const now = mem.get("run/meta"); if(now && now.status === "cancelled") return;
+    for(const [p, v] of [...mem.entries()]) if(p.startsWith("cands/") && v && v.date === date && (v.sport || "football") === sport) put(p, null);
+    for(let i = 0, n = 0; i < Math.max(1, items.length); i += 120, n++)
+      put(`cands/${P(sport)}${date}_${n}`, { date, sport, n, runAt: meta.finishedAt, items: items.slice(i, i + 120) });
+    put(`days/${P(sport)}${date}`, meta);
+    const cutoff = new Date(Date.now() - 10*864e5).toISOString().slice(0, 10);
+    for(const [p, v] of [...mem.entries()]) if((p.startsWith("cands/") || p.startsWith("days/")) && v && v.date && v.date < cutoff) put(p, null);
+    put("run/meta", Object.assign({}, meta, { requestedAt: (mem.get("run/meta") || prev).requestedAt }));
+  }catch(e){
+    if(e instanceof AO.Stopped) return;
+    put("run/meta", Object.assign({}, mem.get("run/meta") || {}, { status: "error", date, sport, error: "Couldn't reach ESPN's sports data. Check your internet connection and press Run again.", finishedAt: AO.lagosISO(new Date().toISOString()) }));
+  }finally{ subs.splice(subs.indexOf(watch), 1); running = null; }
+}
+async function settleJob(){
+  const saved = coll("saved").map(d => d.data()), sys = coll("syspicks").map(d => d.data());
+  const r = await AO.settle(saved, sys);
+  for(const [id, v] of Object.entries(r.saved)){ const p = "saved/" + id.replace(/[^A-Za-z0-9_-]/g, "_"); const cur = mem.get(p); if(cur) put(p, Object.assign({}, cur, v)); }
+  for(const [id, v] of Object.entries(r.sys)){ const p = "syspicks/" + id; const cur = mem.get(p); if(cur) put(p, Object.assign({}, cur, v)); }
+}
+const mcp = {
+  callTool: async (server, tool, input) => {
+    if(tool === "list_triggers") return { payload: { triggers: [{ id: "local", name: "Anti-Odds run" }] } };
+    if(tool === "fire_trigger"){
+      const t = (input && input.text) || "";
+      if(t.startsWith("ANTI_ODDS_SETTLE")){ settleJob().catch(() => {}).finally(() => setTimeout(() => window.dispatchEvent(new Event("ao-settled")), 400)); return { payload: { ok: true } }; }
+      const m = t.match(/ANTI_ODDS_DATE=(\d{4}-\d{2}-\d{2})(?:\s+SPORT=(\w+))?/);
+      if(running) throw { code: "busy", message: "Another run is still going. Wait for it to finish (or stop it), then press Run." };
+      if(m) running = runJob(m[1], m[2] || "football");
+      return { payload: { ok: true } };
+    }
+    throw { code: "bad_request", message: "unknown tool" };
+  },
+};
+window.claude = { use: async n => { await ready; if(n === "db"){ if(!mem.get("config/app")) put("config/app", { triggerId: "local" }); return db; } return n === "mcp" ? mcp : null; } };
+})();
+
+</script>
+<script>
+{
+const $ = s => document.querySelector(s);
+function seg(el, set){ el.onclick = e => { const b = e.target.closest("button"); if(!b) return; el.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x===b)); set(b.dataset.v); }; }
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const SRV = "Claude Code Remote", TASK = "Anti-Odds run", GG_MIN = 1.60;
+const norm = s => String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9 ]/g," ").replace(/\s+/g," ").trim();
+const POPULAR = new Set(["manchester united","manchester city","liverpool","arsenal","chelsea","tottenham hotspur","newcastle united","aston villa","west ham united","everton","real madrid","barcelona","atletico madrid","sevilla","real betis","bayern munich","borussia dortmund","bayer leverkusen","rb leipzig","juventus","internazionale","inter milan","ac milan","napoli","as roma","roma","lazio","paris saint germain","marseille","lyon","monaco","ajax","psv eindhoven","feyenoord","benfica","fc porto","porto","sporting cp","celtic","rangers","galatasaray","fenerbahce","besiktas","boca juniors","river plate","flamengo","palmeiras","corinthians","santos","al hilal","al nassr","al ittihad","al ahli","inter miami cf","la galaxy","club america","chivas","al ahly","zamalek","kaizer chiefs","orlando pirates","mamelodi sundowns","enyimba","kano pillars","los angeles lakers","golden state warriors","boston celtics","new york knicks","chicago bulls","miami heat","dallas mavericks","oklahoma city thunder","denver nuggets","milwaukee bucks","philadelphia 76ers","phoenix suns","la clippers","duke blue devils","kentucky wildcats","north carolina tar heels","kansas jayhawks","uconn huskies","ucla bruins"].map(norm));
+const popular = x => [x.home, x.away].filter(n => POPULAR.has(norm(n)));
+const lagosDate = s => { try { return new Intl.DateTimeFormat("en-CA",{timeZone:TZ}).format(new Date(s)); } catch(e){ return ""; } };
+const price = x => x.odds || x.min_odds || 0;
+/* expected finish: football 45 + ~2 stoppage + 15 half-time + 45 + ~5 stoppage; basketball by league */
+const isBB = x => (x.sport||"") === "basketball" || /^Basketball/.test(x.league||"");
+const CUP = /cup|copa|coppa|pokal|coupe|trophy|king's|knockout/i;
+function durMin(x){ if(isBB(x)) return /NBA/.test(x.league||"") ? 135 : 120; return 112; }
+function endAt(x){ try{ return hm(new Date(new Date(x.kickoff).getTime() + durMin(x)*60000).toISOString()); }catch(e){ return ""; } }
+const etNote = x => !isBB(x) && CUP.test(x.league||"") ? " (≈ +35 min if extra time)" : "";
+const span = x => `${hm(x.kickoff)} → ends ~${endAt(x)}`;
+const gUrl = x => "https://www.google.com/search?q=" + encodeURIComponent(`${x.home} vs ${x.away} ${isBB(x) ? "basketball" : "football"} ${fmt(x.kickoff,{day:"numeric",month:"long",year:"numeric"})}`);
+const gBtn = x => `<a class="qs gg" href="${gUrl(x)}" target="_blank" rel="noopener" aria-label="Search ${esc(x.home)} v ${esc(x.away)} on Google">Google</a>`;
+const TZ = "Africa/Lagos";
+const dayStr = off => new Intl.DateTimeFormat("en-CA",{timeZone:TZ}).format(new Date(Date.now() + off*864e5));
+const fmt = (s,o) => { try { return new Date(s).toLocaleString("en-GB", Object.assign({timeZone:TZ}, o)); } catch(e){ return s; } };
+const ko = s => fmt(s,{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+const hm = s => fmt(s,{hour:"2-digit",minute:"2-digit"});
+const pct = x => (x*100).toFixed(0) + "%";
+const money = n => "₦" + Math.round(n).toLocaleString("en-NG");
+const store = { get(k,d){ try{ const v = localStorage.getItem("ao_"+k); return v==null?d:JSON.parse(v);}catch(e){return d;} }, set(k,v){ try{ localStorage.setItem("ao_"+k, JSON.stringify(v)); }catch(e){} } };
+const S = { sys:{}, log:{}, meta:null, days:{}, sel:dayStr(0), cands:[], loadedKey:null, saved:{}, open:new Set(),
+  top:store.get("top",10), cat:store.get("cat","mixed"), slip:store.get("slip",{}), mode:store.get("mode","single"), db:null, mcp:null, trig:null };
+
+/* tabs */
+const TABS = ["picks","sys","slip","track","help"];
+function show(t){ TABS.forEach(x => { $("#t-"+x).setAttribute("aria-selected", x===t); $("#v-"+x).hidden = x!==t; }); }
+TABS.forEach(t => $("#t-"+t).onclick = () => { show(t); if(t==="sys") renderSys(); });
+
+/* days strip: today + 6 */
+function renderDays(){
+  const out = [], offs = [];
+  for(let i=-10;i<0;i++) if(dayMeta(dayStr(i)) || dayStr(i)===S.sel) offs.push(i);
+  for(let i=0;i<7;i++) offs.push(i);
+  for(const i of offs){
+    const d = dayStr(i), dt = new Date(d+"T12:00:00Z");
+    const name = i===0 ? "Today" : i===1 ? "Tomorrow" : i===-1 ? "Yesterday" : dt.toLocaleDateString("en-GB",{weekday:"long",timeZone:"UTC"});
+    const has = !!dayMeta(d);
+    out.push(`<button data-d="${d}" aria-pressed="${d===S.sel}"><b>${name}${has?"<i></i>":""}</b><span>${dt.toLocaleDateString("en-GB",{day:"numeric",month:"short",timeZone:"UTC"})}</span></button>`);
+  }
+  $("#days").innerHTML = out.join("");
+}
+seg($("#sport"), v => { S.sport = v; store.set("sport",v); renderCats(); S.cands = []; S.loadedKey = null; renderDays(); statusLine(); loadDay(); });
+$("#days").onclick = e => { const b = e.target.closest("button"); if(!b) return; S.sel = b.dataset.d; renderDays(); statusLine(); loadDay(); };
+
+/* filters */
+const TOPS = [5,10,15,20,30,40,50];
+const CATSET = {
+  football: [["mixed","Mixed"],["win","Wins"],["draw","Draws"],["dc","Double chance"],["dnb","Draw no bet"],["gg","GG"],["goals","Goals"]],
+  basketball: [["mixed","Mixed"],["over","Overs"],["under","Unders"],["spread","Spread"],["ml","Upset wins"]]
+};
+S.sport = store.get("sport","football");
+if(store.get("minOddsV",0) < 2){ store.set("minOdds","1.60"); store.set("minOddsV",2); }
+$("#topN").innerHTML = TOPS.map(n => `<button data-v="${n}" aria-pressed="${n===S.top}">Top ${n}</button>`).join("");
+function renderCats(){
+  const cats = CATSET[S.sport]; if(!cats.some(c => c[0]===S.cat)) S.cat = "mixed";
+  $("#cat").innerHTML = cats.map(([v,l]) => `<button data-v="${v}" aria-pressed="${v===S.cat}">${l}</button>`).join("");
+}
+renderCats();
+$("#sport").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v===S.sport));
+seg($("#topN"), v => { S.top = +v; store.set("top",S.top); render(); });
+seg($("#cat"), v => { S.cat = v; store.set("cat",v); render(); });
+const FILT = {maxOdds:"99", minOdds:"1.60", sort:"value", upsetOnly:false, valueOnly:false, hideStarted:true, popOnly:false};
+for(const [id,d] of Object.entries(FILT)){
+  const el = $("#"+id), v = store.get(id,d);
+  if(el.type==="checkbox") el.checked = v; else el.value = v;
+  el.onchange = () => { store.set(id, el.type==="checkbox"?el.checked:el.value); render(); };
+}
+$("#q").oninput = render;
+
+/* one direction per game: never Over and Under, or both sides, for the same match */
+function dirOf(x){
+  const s = x.side || "";
+  if(x.cat==="gg" || s==="over") return ["tot","up"];
+  if(s==="under") return ["tot","down"];
+  if(s==="draw") return ["res","draw"];
+  if(s.endsWith("home")) return ["res","home"];
+  if(s.endsWith("away")) return ["res","away"];
+  return ["oth", s];
+}
+function consistent(list){
+  const best = {};
+  for(const x of list){
+    const [fam, dir] = dirOf(x), k = x.fid + "|" + fam;
+    const sc = x.edge != null ? x.score : x.score - 0.5;
+    if(!best[k] || sc > best[k].sc) best[k] = { sc, dir };
+  }
+  return list.filter(x => { const [fam, dir] = dirOf(x); return best[x.fid + "|" + fam].dir === dir; });
+}
+/* picks */
+function filtered(){
+  const min = +$("#minOdds").value, q = $("#q").value.trim().toLowerCase(), now = Date.now();
+  const max = +$("#maxOdds").value;
+  const up = $("#upsetOnly").checked, vo = $("#valueOnly").checked, hs = $("#hideStarted").checked, po = $("#popOnly").checked;
+  const dayOnly = S.cands.filter(x => lagosDate(x.kickoff) === S.sel);
+  S.dropped = new Set(S.cands.map(x => x.fid)).size - new Set(dayOnly.map(x => x.fid)).size;
+  const onDay = consistent(dayOnly);
+  let c = onDay.filter(x => (x.cat==="goals" && x.line===1.5 ? true : price(x) >= (x.cat==="gg" ? Math.min(min, GG_MIN) : min)) && (!up || x.upset || ["gg","goals","over","under"].includes(x.cat)) && price(x) <= max && (!vo || x.edge > 0) && (!hs || new Date(x.kickoff).getTime() > now) && (!po || popular(x).length));
+  if(q) c = c.filter(x => (x.home+" "+x.away+" "+x.league).toLowerCase().includes(q));
+  if(S.cat !== "mixed") c = c.filter(x => x.cat === S.cat);
+  c.sort((a,b) => b.score - a.score);
+  const seen = new Set(), uniq = [];
+  for(const x of c){ if(seen.has(x.fid)) continue; seen.add(x.fid); uniq.push(x); }
+  const val = uniq.filter(x => x.edge > 0);
+  let list = val.concat(uniq.filter(x => x.edge <= 0)).slice(0, S.top);
+  const st = $("#sort").value;
+  if(st==="time") list = list.slice().sort((a,b) => new Date(a.kickoff) - new Date(b.kickoff));
+  if(st==="odds") list = list.slice().sort((a,b) => price(b) - price(a));
+  return { list, total: uniq.length, value: val.length };
+}
+function row(x, i){
+  const val = x.edge > 0, inSlip = !!S.slip[x.id], sv = !!S.saved[x.id], open = S.open.has(x.id);
+  return `<article class="row ${i<3&&$("#sort").value==="value"?"top3":""} ${open?"open":""}" data-id="${esc(x.id)}">
+    <div class="rh" role="button" tabindex="0" aria-expanded="${open}">
+      <span class="rk">${i+1}</span>
+      <span class="tm"><b>${esc(hm(x.kickoff))}</b>ends ~${esc(endAt(x))}</span>
+      <span class="mt"><b>${esc(x.home)} v ${esc(x.away)}</b><span><span class="pk">${esc(x.pick)}</span> · ${esc(x.league)}</span></span>
+      <span class="badges">${popular(x).length?`<span class="bd p">Popular</span>`:""}<span class="bd ${val?"v":""}">${x.odds==null?"Check price":val?"+"+(x.edge*100).toFixed(0)+"% value":"Lean"}</span><span class="bd">${esc(x.conf_label)}</span></span>
+      <span class="od">${x.odds!=null?(x.est?"<small>approx.</small>":"")+Number(x.odds).toFixed(2):`<small>from</small> ${Number(x.min_odds).toFixed(2)}`}</span>
+      <span class="qa"><button class="qs" data-a="slip" aria-pressed="${inSlip}" aria-label="${inSlip?"Remove from slip":"Add to slip"}">${inSlip?"✓ Slip":"+ Slip"}</button><button class="qs sv2" data-a="save" aria-pressed="${sv}" aria-label="${sv?"Remove from tracker":"Save to tracker"}">${sv?"✓ Saved":"+ Save"}</button></span>
+    </div>
+    <div class="det">
+      <div class="cmp">
+        ${x.book_p!=null?`<div><span>Bookies</span><i style="width:${Math.min(100,x.book_p*100)}%"></i><em>${pct(x.book_p)}</em></div>`:""}
+        <div class="ao"><span>Anti-Odds</span><i style="width:${Math.min(100,x.model_p*100)}%"></i><em>${pct(x.model_p)}</em></div>
+        ${x.xg?`<div><span>${x.sport==="basketball"?"Projected score":"Exp. goals"}</span><span>${esc(x.xg[0])} – ${esc(x.xg[1])}</span><em></em></div>`:""}
+        <div><span>Odds</span><span>${x.odds==null?"No bookmaker price in the feed":x.est?"Estimated from "+esc(x.books||"bookmaker")+"'s 1X2 prices: check yours":esc(x.books||"bookmaker")+" price"}</span><em></em></div>
+        <div><span>Worth it at</span><span>${Number(x.min_odds).toFixed(2)} or higher</span><em></em></div>
+        ${popular(x).length?`<div><span>Popular club</span><span>${esc(popular(x).join(", "))}</span><em></em></div>`:""}
+        <div><span>Kick-off</span><span>${esc(ko(x.kickoff))}</span><em></em></div>
+        <div><span>Expected end</span><span>~${esc(endAt(x))}${esc(etNote(x))}</span><em></em></div>
+        <div><span>Date check</span><span>Confirmed twice for ${esc(dayName(S.sel))}</span><em>✓</em></div>
+      </div>
+      <div class="why"><ul>${(x.reasons||[]).map(r => `<li>${esc(r)}</li>`).join("")}</ul><p><b>Risk:</b> ${esc(x.risk)}</p>
+        <div class="acts"><button class="add" data-a="slip" aria-pressed="${inSlip}">${inSlip?"In slip ✓":"Add to slip"}</button><button class="sv" data-a="save" aria-pressed="${sv}">${sv?"Saved ✓":"Save to tracker"}</button><a class="qs gg" style="min-height:44px;padding:8px 14px;border-radius:10px" href="${gUrl(x)}" target="_blank" rel="noopener">Search on Google</a></div></div>
+    </div></article>`;
+}
+function render(){
+  const m = dayMeta(S.sel), sm = (m && m.summary) || {}, F = filtered();
+  $("#gNote").textContent = S.sport==="basketball"
+    ? "Basketball picks are lined up against the bookmaker's line. Where the feed has no line (often the NBA), the pick shows the line to look for: play it only if your bookmaker's line is at least that good."
+    : S.cat==="gg" || S.cat==="mixed" ? `GG has its own minimum of ${GG_MIN.toFixed(2)}, and Over 1.5 always shows. Neither has a price in the feed, so they show the lowest odds worth taking.`
+    : S.cat==="dc" || S.cat==="dnb" ? "Double chance and draw no bet back the underdog with a safety net. Their odds are estimated from the 1X2 prices, so check your bookmaker's." : "";
+  $("#sum").innerHTML = m ? [[sm.confirmed ?? sm.notStarted ?? "–","matches confirmed"],[sm.modelled ?? "–","analysed"],[sm.priced ?? "–","with odds"],[F.value,"value picks"],[F.list.length,"showing"]]
+    .map(([b,s]) => `<div><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join("") : "";
+  $("#lineNote").textContent = m ? `Run finished ${ko(m.finishedAt)}${m.source?" · data: "+m.source:""}${m.mode==="web"?" · web mode":""}. Every match was checked twice for ${dayName(S.sel)} (Lagos time)${S.dropped?`; ${S.dropped} that didn't match the day were removed`:""}. ${m.note && m.mode!=="api" ? m.note+". " : ""}${F.value < S.top && !$("#valueOnly").checked && F.list.length ? `Only ${F.value} value pick${F.value===1?"":"s"} here; the rest are leans.` : ""}` : "";
+  if(!S.cands.length){
+    const busy = S.meta && (S.meta.status==="queued"||S.meta.status==="running") && S.meta.date===S.sel && (S.meta.sport||"football")===S.sport;
+    $("#list").innerHTML = `<div class="empty"><h2>${busy ? "Working on it…" : "No picks for this day yet"}</h2><p>${busy ? "Picks appear here as soon as the run finishes." : "Press Run Anti-Odds to analyse "+(S.sport==="basketball"?"basketball":"football")+" for "+esc(dayName(S.sel))+"."}</p></div>`;
+    return;
+  }
+  $("#list").innerHTML = F.list.length ? F.list.map(row).join("") : `<div class="empty"><h2>Nothing matches</h2><p>Lower the minimum odds, untick a filter or switch category.</p></div>`;
+}
+function dayName(d){ return d===dayStr(0) ? "today" : d===dayStr(1) ? "tomorrow" : new Date(d+"T12:00:00Z").toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"short",timeZone:"UTC"}); }
+$("#list").onclick = async e => {
+  const art = e.target.closest(".row"); if(!art) return;
+  const id = art.dataset.id, act = e.target.closest("[data-a]");
+  if(!act){ if(e.target.closest(".rh") && !String(window.getSelection && window.getSelection()).trim()){ S.open.has(id) ? S.open.delete(id) : S.open.add(id); render(); } return; }
+  const x = S.cands.find(c => c.id === id); if(!x) return;
+  if(act.dataset.a==="slip"){ if(S.slip[id]) delete S.slip[id]; else S.slip[id] = slim(x); saveSlip(); render(); return; }
+  if(!S.db) return;
+  const path = "saved/" + id.replace(/[^A-Za-z0-9_-]/g,"_");
+  try{ if(S.saved[id]) await S.db.doc(path).delete(); else await S.db.doc(path).set(Object.assign(slim(x), {date:S.sel, result:"pending", savedAt:Date.now()})); }
+  catch(err){ say("Couldn't save that pick."); }
+};
+$("#list").onkeydown = e => { if((e.key==="Enter"||e.key===" ") && e.target.classList.contains("rh")){ e.preventDefault(); e.target.click(); } };
+const slim = x => ({ id:x.id, fid:x.fid, lg:x.lg||null, sport:x.sport||"football", line:x.line??null, side:x.side, pick:x.pick, home:x.home, away:x.away, league:x.league, kickoff:x.kickoff, odds:price(x), priced:x.odds!=null, edge:x.edge });
+
+/* system pick: one single at 2.30+, or two picks that combine to 2.30+ */
+const SYS_MIN = 2.30;
+function sysPool(){
+  const now = Date.now();
+  return consistent(S.cands.filter(x => lagosDate(x.kickoff) === S.sel)).filter(x =>
+    x.odds != null && x.edge > 0 && x.conf >= 0.4 && new Date(x.kickoff).getTime() > now && x.edge < 0.6);
+}
+function pickSystem(){
+  const pool = sysPool();
+  const singles = pool.filter(x => x.odds >= SYS_MIN).sort((a,b) => (b.model_p*(1+b.edge)) - (a.model_p*(1+a.edge)));
+  const single = singles[0] || null;
+  const legs = pool.filter(x => x.odds >= 1.35 && x.odds < SYS_MIN).sort((a,b) => b.model_p - a.model_p).slice(0, 40);
+  let dbl = null;
+  for(let i=0;i<legs.length;i++) for(let j=i+1;j<legs.length;j++){
+    const a = legs[i], b = legs[j];
+    if(a.fid === b.fid || a.odds*b.odds < SYS_MIN) continue;
+    const p = a.model_p*b.model_p, sc = p * (1 + (a.edge + b.edge)/2);
+    if(!dbl || sc > dbl.sc) dbl = { a, b, p, odds: a.odds*b.odds, sc };
+  }
+  return { single, dbl, n: pool.length };
+}
+function legHtml(x){
+  return `<div class="leg"><b>${esc(x.pick)} @ ${Number(x.odds).toFixed(2)}</b><span>${esc(x.home)} v ${esc(x.away)} · ${esc(x.league)} · ${esc(fmt(x.kickoff,{weekday:"short",day:"numeric",month:"short"}))}, ${esc(span(x))}${esc(etNote(x))}</span><div style="margin-top:6px">${gBtn(x)}</div>
+    <ul>${(x.reasons||[]).slice(0,2).map(r => `<li>${esc(r)}</li>`).join("")}</ul></div>`;
+}
+function renderSys(){
+  const m = dayMeta(S.sel);
+  $("#sysIntro").textContent = `Anti-Odds' own choice for ${dayName(S.sel)} in ${S.sport}: either one pick paying ${SYS_MIN.toFixed(2)} or more, or two picks from different games that combine to ${SYS_MIN.toFixed(2)} or more. Only value picks with real bookmaker odds and at least medium confidence qualify, and never two picks pointing opposite ways.`;
+  const hasTracked = Object.values(S.sys).some(x => x.sport===S.sport && x.date===S.sel);
+  if((!m || !S.cands.length) && !hasTracked){ $("#sysOut").innerHTML = `<div class="empty"><h2>No picks for this day yet</h2><p>Run Anti-Odds for ${esc(dayName(S.sel))} first.</p></div>`; return; }
+  const { single, dbl } = (m && S.cands.length) ? pickSystem() : { single:null, dbl:null };
+  const cards = [];
+  if(single) cards.push(`<div class="sc ${!dbl || single.model_p >= dbl.p ? "hi" : ""}"><h3>Option 1 · single</h3>
+    <div class="big"><b>${Number(single.odds).toFixed(2)}</b><span>Anti-Odds chance ${pct(single.model_p)} · bookies ${pct(single.book_p)}</span></div>
+    ${legHtml(single)}<button class="go" data-sys="single">Add to slip</button><button class="ghost" style="width:100%;margin-top:8px" data-track="single">${S.sys[`${S.sport}-${S.sel}-single`]?"✓ Tracking":"Track this pick"}</button></div>`);
+  if(dbl) cards.push(`<div class="sc ${!single || dbl.p > single.model_p ? "hi" : ""}"><h3>Option ${single?2:1} · double (2 games)</h3>
+    <div class="big"><b>${dbl.odds.toFixed(2)}</b><span>Anti-Odds chance both win ${pct(dbl.p)}</span></div>
+    ${legHtml(dbl.a)}${legHtml(dbl.b)}<button class="go" data-sys="double">Add both to slip</button><button class="ghost" style="width:100%;margin-top:8px" data-track="double">${S.sys[`${S.sport}-${S.sel}-double`]?"✓ Tracking":"Track this pick"}</button></div>`);
+  const sysId = t => `${S.sport}-${S.sel}-${t}`;
+  const tracked = Object.values(S.sys).filter(x => x.sport===S.sport && x.date===S.sel);
+  const trackedHtml = tracked.map(t => {
+    const res = t.result || "pending", lg = logged("system", t.id);
+    return `<div class="sc hi"><h3>Tracked · ${t.type==="double"?"double (2 games)":"single"}</h3>
+      <div class="big"><b>${Number(t.odds).toFixed(2)}</b><span>${res==="won"?'<span class="one">1</span> · won':res==="lost"?'<span class="zero">0</span> · lost':res==="void"?"void":"Waiting for result"}</span></div>
+      ${t.legs.map((x,i) => `<div class="leg"><b>${esc(x.pick)} @ ${Number(x.odds).toFixed(2)}</b><span>${esc(x.home)} v ${esc(x.away)} · ${esc(fmt(x.kickoff,{weekday:"short",day:"numeric",month:"short"}))}, ${esc(span(x))}${t.legResults&&t.legResults[i]&&t.legResults[i]!=="pending"?` · <b class="${t.legResults[i]==="won"?"one":"zero"}" style="display:inline">${esc(t.legResults[i])}${t.legScores&&t.legScores[i]?" ("+esc(t.legScores[i])+")":""}</b>`:""}</span><div style="margin-top:6px">${gBtn(x)}</div></div>`).join("")}
+      <div class="acts"><button class="ghost" data-check="1">Check result</button><button class="add" data-tlog="${esc(t.id)}" aria-pressed="${!!lg}">${lg?"✓ Logged":"Log it"}</button><button class="ghost" data-untrack="${esc(t.id)}">Stop tracking</button></div></div>`;
+  }).join("");
+  const isTracked = t => !!S.sys[sysId(t)];
+  $("#sysOut").innerHTML = (trackedHtml ? trackedHtml : "") + (cards.length ? cards.join("") + `<p class="note" style="grid-column:1/-1">The highlighted option is the one Anti-Odds rates more likely to land. Neither is a sure thing: check the odds at your bookmaker before playing.</p>`
+    : trackedHtml ? "" : `<div class="empty"><h2>No system pick today</h2><p>No value pick with enough confidence reaches ${SYS_MIN.toFixed(2)}, alone or in a pair. Better to skip than force one. Try another day, or the other sport.</p></div>`);
+  $("#sysOut").onclick = async e => {
+    const tk = e.target.closest("[data-track]");
+    if(tk && S.db){
+      const type = tk.dataset.track, id = sysId(type);
+      if(S.sys[id]) return;
+      const legs = (type==="single" ? [single] : [dbl.a, dbl.b]).map(x => Object.assign(slim(x), { result:"pending" }));
+      try{ await S.db.doc("syspicks/"+id).set({ id, type, sport:S.sport, date:S.sel, odds: legs.reduce((p,x) => p*x.odds, 1), legs, result:"pending", trackedAt:Date.now() }); }
+      catch(err){ say("Couldn't track that pick."); }
+      return;
+    }
+    const ut = e.target.closest("[data-untrack]");
+    if(ut && S.db){ try{ await S.db.doc("syspicks/"+ut.dataset.untrack).delete(); }catch(err){} return; }
+    if(e.target.closest("[data-check]")){ $("#settle").click(); return; }
+    const tl = e.target.closest("[data-tlog]");
+    if(tl){ const t = S.sys[tl.dataset.tlog]; if(t) toggleLog("system", t.id, { label: t.type==="double" ? t.legs.map(x => x.pick).join(" + ") : t.legs[0].pick, match: t.legs.map(x => `${x.home} v ${x.away}`).join(" / "), odds:t.odds, date:t.date, result:t.result||"pending", sport:t.sport }); return; }
+    const b = e.target.closest("[data-sys]"); if(!b) return;
+    const add = b.dataset.sys==="single" ? [single] : [dbl.a, dbl.b];
+    add.forEach(x => S.slip[x.id] = slim(x));
+    if(b.dataset.sys==="double"){ S.mode = "acca"; store.set("mode","acca"); $("#slipMode").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x.dataset.v==="acca")); }
+    saveSlip(); render(); b.textContent = "Added ✓";
+  };
+}
+
+/* slip */
+function saveSlip(){ store.set("slip", S.slip); renderSlip(); }
+$("#stake").value = store.get("stake", 500);
+$("#stake").oninput = () => { store.set("stake", +$("#stake").value || 0); renderSlip(); };
+seg($("#slipMode"), v => { S.mode = v; store.set("mode",v); renderSlip(); });
+$("#slipMode").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v===S.mode));
+function renderSlip(){
+  const items = Object.values(S.slip).sort((a,b) => new Date(a.kickoff) - new Date(b.kickoff));
+  const n = items.length; $("#slipN").hidden = !n; $("#slipN").textContent = n;
+  $("#slipList").innerHTML = n ? items.map(x => `<div class="si"><div><b>${esc(x.pick)}</b><span>${esc(x.home)} v ${esc(x.away)} · ${esc(fmt(x.kickoff,{weekday:"short",day:"numeric",month:"short"}))}, ${esc(span(x))}</span></div><span class="od">${x.priced===false?"<small>from</small>":""}${Number(x.odds).toFixed(2)}</span><span class="qa">${gBtn(x)}<button class="qs sv2" data-save="${esc(x.id)}" aria-pressed="${!!S.saved[x.id]}">${S.saved[x.id]?"✓ Saved":"+ Save"}</button><button class="x" data-id="${esc(x.id)}" aria-label="Remove from slip">✕</button></span></div>`).join("")
+    : `<div class="empty"><h2>Your slip is empty</h2><p>Open any pick and press Add to slip.</p></div>`;
+  const stake = +$("#stake").value || 0, acca = S.mode==="acca";
+  $("#slipTitle").textContent = acca ? "Accumulator" : "Singles";
+  let html = "";
+  if(acca){
+    const tot = items.reduce((p,x) => p * x.odds, 1);
+    const chance = items.reduce((p,x) => p * Math.min(0.99, 1/x.odds * (1 + Math.max(0, x.edge||0))), 1);
+    html = `<div class="kv"><span>Selections</span><b>${n}</b></div><div class="kv"><span>Total odds</span><b>${n?tot.toFixed(2):"–"}</b></div><div class="kv"><span>Stake</span><b>${money(stake)}</b></div><div class="kv big"><span>Potential return</span><b>${n?money(stake*tot):"–"}</b></div>`
+      + (n>=2 ? `<p class="warn">Every leg must win. At these odds the whole slip lands roughly ${(chance*100).toFixed(chance<0.01?1:0)}% of the time, even if each pick is good.</p>` : "");
+  } else {
+    const ret = items.reduce((s,x) => s + stake*x.odds, 0);
+    html = `<div class="kv"><span>Bets</span><b>${n}</b></div><div class="kv"><span>Total stake</span><b>${money(stake*n)}</b></div><div class="kv"><span>Return if all win</span><b>${n?money(ret):"–"}</b></div><div class="kv big"><span>Average odds</span><b>${n?(items.reduce((s,x)=>s+x.odds,0)/n).toFixed(2):"–"}</b></div>`
+      + (n ? `<p class="warn">Singles let one winner at good odds pay for several losers. That's how value picks make money over time.</p>` : "");
+  }
+  $("#slipCalc").innerHTML = html;
+}
+async function saveToTracker(x, on){
+  if(!S.db) return false;
+  const path = "saved/" + x.id.replace(/[^A-Za-z0-9_-]/g,"_");
+  try{
+    if(on) await S.db.doc(path).set(Object.assign({}, x, {date: lagosDate(x.kickoff) || S.sel, result:"pending", savedAt:Date.now()}));
+    else await S.db.doc(path).delete();
+    return true;
+  }catch(e){ return false; }
+}
+$("#slipList").onclick = async e => {
+  const sb = e.target.closest("[data-save]");
+  if(sb){ const x = S.slip[sb.dataset.save]; if(!x) return; const on = !S.saved[x.id]; sb.disabled = true; if(!await saveToTracker(x, on)) say("Couldn't save that pick."); sb.disabled = false; return; }
+  const b = e.target.closest(".x"); if(!b) return; delete S.slip[b.dataset.id]; saveSlip(); render();
+};
+$("#saveSlip").onclick = async () => {
+  const items = Object.values(S.slip).filter(x => !S.saved[x.id]); const btn = $("#saveSlip");
+  if(!items.length){ btn.textContent = Object.keys(S.slip).length ? "All already saved ✓" : "Slip is empty"; setTimeout(() => btn.textContent = "Save all to tracker", 1500); return; }
+  btn.disabled = true; btn.textContent = "Saving…"; let bad = 0;
+  for(const x of items) if(!await saveToTracker(x, true)) bad++;
+  btn.disabled = false; btn.textContent = bad ? `Saved ${items.length-bad}, ${bad} failed` : `Saved ${items.length} ✓`;
+  setTimeout(() => btn.textContent = "Save all to tracker", 2000);
+};
+$("#clearSlip").onclick = () => { S.slip = {}; saveSlip(); render(); };
+$("#copySlip").onclick = async () => {
+  const items = Object.values(S.slip).sort((a,b) => new Date(a.kickoff) - new Date(b.kickoff)); if(!items.length) return;
+  const tot = items.reduce((p,x) => p*x.odds, 1);
+  const t = items.map((x,i) => `${i+1}. ${x.home} v ${x.away} (${ko(x.kickoff)}) - ${x.pick} @ ${Number(x.odds).toFixed(2)}`).join("\n") + (S.mode==="acca" ? `\nTotal odds: ${tot.toFixed(2)}` : "");
+  try{ await navigator.clipboard.writeText(t); $("#copySlip").textContent = "Copied ✓"; setTimeout(() => $("#copySlip").textContent = "Copy slip", 1500); }
+  catch(e){ $("#copySlip").textContent = "Copy blocked: select the list by hand"; }
+};
+
+function labelStack(el){ el.querySelectorAll("table.stack").forEach(t => { const hd = [...t.querySelectorAll("thead th")].map(th => th.textContent); t.querySelectorAll("tbody tr").forEach(tr => [...tr.children].forEach((td,i) => td.setAttribute("data-l", hd[i]||""))); }); }
+/* win interval log */
+const logKey = (kind, pid) => kind + "-" + String(pid).replace(/[^A-Za-z0-9_-]/g,"_");
+const logged = (kind, pid) => S.log[logKey(kind, pid)];
+function liveResult(e){
+  const src = e.kind==="system" ? S.sys[e.pid] : S.saved[e.pid];
+  return (src && src.result) || e.result || "pending";
+}
+async function toggleLog(kind, pid, snap){
+  if(!S.db) return;
+  const k = logKey(kind, pid);
+  try{
+    if(S.log[k]) await S.db.doc("log/"+k).delete();
+    else {
+      const src = kind==="system" ? S.sys[pid] : S.saved[pid];
+      const score = src ? (kind==="system" ? (src.legScores||[]).filter(Boolean).join(" / ") : (src.score||"")) : "";
+      await S.db.doc("log/"+k).set(Object.assign({ kind, pid, loggedAt: Date.now(), score }, snap));
+    }
+  }catch(e){ say("Couldn't update the log."); }
+}
+let syncing = false;
+async function syncLog(){
+  if(!S.db || syncing) return; syncing = true;
+  try{
+    for(const [k, e] of Object.entries(S.log)){
+      const src = e.kind==="system" ? S.sys[e.pid] : S.saved[e.pid];
+      if(!src) continue;
+      const r = src.result || "pending", sc = e.kind==="system" ? (src.legScores||[]).filter(Boolean).join(" / ") : (src.score || "");
+      if(r !== (e.result||"pending") || (sc && sc !== (e.score||""))){
+        try{ await S.db.doc("log/"+k).set(Object.assign({}, e, { result:r, score:sc || e.score || "" })); }catch(err){}
+      }
+    }
+  } finally { syncing = false; }
+}
+function logRows(){
+  const rows = Object.values(S.log).sort((a,b) => (a.loggedAt||0) - (b.loggedAt||0));
+  let run = 0, n = 0;
+  return rows.map(e => {
+    const r = liveResult(e), out = Object.assign({}, e, { res: r });
+    if(r==="won"){ n++; run++; out.interval = run; out.winNo = n; run = 0; }
+    else if(r==="lost"){ run++; out.since = run; }
+    return out;
+  });
+}
+function renderLog(){
+  const rows = logRows(), wins = rows.filter(r => r.res==="won"), ivs = wins.map(r => r.interval);
+  const graded = rows.filter(r => r.res==="won"||r.res==="lost").length;
+  const last = rows.filter(r => r.res==="won"||r.res==="lost").slice(-1)[0];
+  const current = last && last.res==="lost" ? last.since : 0;
+  $("#clearLog").hidden = !rows.length;
+  $("#lsum").innerHTML = rows.length ? [[rows.length,"logged"],[wins.length+" / "+graded,"wins (1s) / graded"],[ivs.length?(ivs.reduce((a,b)=>a+b,0)/ivs.length).toFixed(1):"–","average interval"],[ivs.length?Math.max(...ivs):"–","longest interval"],[current,"games since last win"]]
+    .map(([b,s]) => `<div><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join("") : "";
+  // charts
+  if(ivs.length){
+    const recent = wins.slice(-30), mx = Math.max(...recent.map(w => w.interval), 1), avg = ivs.reduce((a,b)=>a+b,0)/ivs.length;
+    const buckets = [["1 game",x=>x===1],["2 games",x=>x===2],["3 games",x=>x===3],["4–5 games",x=>x>=4&&x<=5],["6+ games",x=>x>=6]].map(([l,f]) => [l, ivs.filter(f).length]);
+    const bm = Math.max(...buckets.map(b => b[1]), 1);
+    $("#lchart").innerHTML = `<h3>Games needed for each win</h3><p>Each bar is one win, oldest on the left${wins.length>30?" (last 30 wins)":""}. Taller means a longer wait; red bars are waits longer than your average of ${avg.toFixed(1)}.</p>
+      <div class="bars" role="img" aria-label="Interval per win">${recent.map(w => `<div><b>${w.interval}</b><i class="${w.interval>avg?"hi":""}" style="height:${Math.max(3,(w.interval/mx)*120)}px"></i><span>W${w.winNo}</span></div>`).join("")}</div>
+      <h3 style="margin-top:16px">How long wins usually take</h3><p>How many of your wins came after 1 game, 2 games and so on.</p>
+      <div class="dist">${buckets.map(([l,c]) => `<div><span>${l}</span><i style="width:${(c/bm)*100}%"></i><em>${c} win${c===1?"":"s"} · ${pct(c/ivs.length)}</em></div>`).join("")}</div>`;
+  } else $("#lchart").innerHTML = rows.length ? `<h3>Games needed for each win</h3><p>The chart appears after your first logged win.</p>` : "";
+  $("#lchart").hidden = !$("#lchart").innerHTML;
+  // table, newest first, paged
+  const view = rows.slice().reverse(), PER = 20, pages = Math.max(1, Math.ceil(view.length/PER));
+  S.lpage = Math.min(Math.max(1, S.lpage||1), pages);
+  const pg = view.slice((S.lpage-1)*PER, S.lpage*PER);
+  $("#llist").innerHTML = rows.length ? `<table class="stack"><thead><tr><th>#</th><th>Date</th><th>Match</th><th>Pick</th><th>Odds</th><th>Result</th><th>Interval</th><th></th></tr></thead><tbody>${pg.map(r => {
+      const i = rows.indexOf(rows.find(x => x===r)) + 1;
+      const md = r.kickoff ? fmt(r.kickoff,{weekday:"short",day:"numeric",month:"short",year:"numeric"}) : r.date ? new Date(r.date+"T12:00:00Z").toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric",timeZone:"UTC"}) : "–";
+      const ld = r.loggedAt ? fmt(new Date(r.loggedAt).toISOString(),{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}) : "";
+      return `<tr><td>${rows.length - view.indexOf(r)}</td><td style="white-space:nowrap">${esc(md)}${ld?`<br><span class="pend" style="font-size:12px">logged ${esc(ld)}</span>`:""}</td><td>${esc(r.match)}${r.kind==="system"?' <span class="bd p">System</span>':""}</td><td>${esc(r.label)}</td><td>${Number(r.odds||0).toFixed(2)}</td>
+      <td>${r.res==="won"?'<span class="one">1</span> won':r.res==="lost"?'<span class="zero">0</span> lost':r.res==="void"?"void":"Waiting"}${r.score?` <span class="pend">(${esc(r.score)})</span>`:""}</td>
+      <td>${r.res==="won"?`<span class="iv">${r.interval}</span>`:r.res==="lost"?`<span class="pend">${r.since} without a win</span>`:""}</td>
+      <td><button class="x" data-unlog="${esc(logKey(r.kind, r.pid))}" aria-label="Remove from log">✕</button></td></tr>`; }).join("")}</tbody></table>`
+    : `<div class="empty"><h2>Nothing logged yet</h2><p>Press Log on a pick above, or on a System Pick once it's been played.</p></div>`;
+  const lb = [];
+  if(view.length){
+    if(pages > 1){
+      lb.push(`<button data-lp="${S.lpage-1}" ${S.lpage===1?"disabled":""} aria-label="Previous page">‹</button>`);
+      for(let i=1;i<=pages;i++) if(i===1 || i===pages || Math.abs(i-S.lpage)<=1) lb.push(`<button data-lp="${i}" ${i===S.lpage?'aria-current="page"':""}>${i}</button>`); else if(Math.abs(i-S.lpage)===2) lb.push("<span>…</span>");
+      lb.push(`<button data-lp="${S.lpage+1}" ${S.lpage===pages?"disabled":""} aria-label="Next page">›</button>`);
+    }
+    lb.push(`<span>Page ${S.lpage} of ${pages} · ${(S.lpage-1)*PER+1}–${Math.min(view.length, S.lpage*PER)} of ${view.length} logged</span>`);
+  }
+  $("#lpager").innerHTML = lb.join(""); labelStack($("#llist"));
+}
+$("#llist").onclick = async e => { const b = e.target.closest("[data-unlog]"); if(!b || !S.db) return; try{ await S.db.doc("log/"+b.dataset.unlog).delete(); }catch(err){ say("Couldn't remove it from the log."); } };
+$("#lpager").onclick = e => { const b = e.target.closest("button[data-lp]"); if(!b || b.disabled) return; S.lpage = +b.dataset.lp; renderLog(); };
+let armL = null;
+$("#clearLog").onclick = async () => {
+  const btn = $("#clearLog");
+  if(!btn.classList.contains("arm")){ btn.classList.add("arm"); btn.textContent = "Tap again to clear the log"; clearTimeout(armL); armL = setTimeout(() => { btn.classList.remove("arm"); btn.textContent = "Clear log"; }, 4000); return; }
+  clearTimeout(armL); btn.classList.remove("arm"); btn.disabled = true; btn.textContent = "Clearing…";
+  for(const k of Object.keys(S.log)){ try{ await S.db.doc("log/"+k).delete(); }catch(e){} }
+  btn.disabled = false; btn.textContent = "Clear log"; S.lpage = 1;
+};
+
+/* backup */
+function backupJSON(){
+  const strip = o => { const v = Object.assign({}, o); delete v._p; return v; };
+  return JSON.stringify({ app:"anti-odds", v:1, at:new Date().toISOString(),
+    saved:Object.values(S.saved).map(strip), syspicks:Object.values(S.sys), log:S.log, slip:S.slip });
+}
+$("#bkCopy").onclick = async () => {
+  const t = backupJSON();
+  try{ await navigator.clipboard.writeText(t); $("#bkMsg").textContent = `Copied ✓ (${Object.keys(S.log).length} log entries, ${Object.keys(S.saved).length} saved picks)`; }
+  catch(e){ $("#bkText").value = t; $("#bkText").select(); $("#bkMsg").textContent = "Copy was blocked: the backup is in the box below, select it all and copy it."; }
+};
+async function restore(text){
+  let d; try{ d = JSON.parse(text); }catch(e){ $("#bkMsg").textContent = "That isn't a valid Anti-Odds backup."; return; }
+  if(!d || d.app !== "anti-odds"){ $("#bkMsg").textContent = "That isn't an Anti-Odds backup."; return; }
+  if(!S.db){ $("#bkMsg").textContent = "Storage isn't ready yet. Try again in a moment."; return; }
+  let n = 0;
+  $("#bkMsg").textContent = "Restoring…";
+  for(const s of d.saved || []){ try{ await S.db.doc("saved/" + String(s.id).replace(/[^A-Za-z0-9_-]/g,"_")).set(s); n++; }catch(e){} }
+  for(const s of d.syspicks || []){ try{ await S.db.doc("syspicks/" + s.id).set(s); n++; }catch(e){} }
+  for(const [k, v] of Object.entries(d.log || {})){ try{ await S.db.doc("log/" + k).set(v); n++; }catch(e){} }
+  if(d.slip){ Object.assign(S.slip, d.slip); saveSlip(); }
+  $("#bkMsg").textContent = `Restored ✓ ${n} items`; $("#bkText").value = "";
+}
+$("#bkFile").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([backupJSON()], {type:"application/json"})); a.download = "anti-odds-backup-" + new Date().toISOString().slice(0,10) + ".json"; document.body.appendChild(a); a.click(); a.remove(); $("#bkMsg").textContent = "Backup file saved ✓"; };
+$("#bkIn").onchange = async e => { const f = e.target.files[0]; if(f) restore(await f.text()); e.target.value = ""; };
+$("#bkRestore").onclick = () => { const t = $("#bkText").value.trim(); if(t) restore(t); else $("#bkMsg").textContent = "Paste a backup into the box first."; };
+
+/* tracker */
+function renderTrack(){
+  const rows = Object.values(S.saved).sort((a,b) => (b.savedAt||0) - (a.savedAt||0));
+  const done = rows.filter(r => r.result==="won"||r.result==="lost"), won = done.filter(r => r.result==="won");
+  const profit = done.reduce((s,r) => s + (r.result==="won" ? r.odds-1 : -1), 0);
+  $("#tsum").innerHTML = [[rows.length,"saved"],[done.length,"settled"],[done.length?pct(won.length/done.length):"–","hit rate"],[(profit>=0?"+":"")+profit.toFixed(2),"profit (units)"],[done.length?((profit/done.length)*100).toFixed(0)+"%":"–","return per bet"]]
+    .map(([b,s]) => `<div><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join("");
+  const tq = norm($("#tq").value), tr = $("#tres").value;
+  const shown = rows.filter(r => (!tr || (r.result||"pending")===tr) && (!tq || norm([r.home,r.away,r.league,r.pick].join(" ")).includes(tq)));
+  const PER = 20, pages = Math.max(1, Math.ceil(shown.length / PER));
+  S.tpage = Math.min(Math.max(1, S.tpage || 1), pages);
+  const view = shown.slice((S.tpage-1)*PER, S.tpage*PER);
+  const btns = [];
+  if(pages > 1){
+    btns.push(`<button data-pg="${S.tpage-1}" ${S.tpage===1?"disabled":""} aria-label="Previous page">‹</button>`);
+    for(let i=1;i<=pages;i++) if(i===1 || i===pages || Math.abs(i-S.tpage)<=1) btns.push(`<button data-pg="${i}" ${i===S.tpage?'aria-current="page"':""}>${i}</button>`); else if(Math.abs(i-S.tpage)===2) btns.push("<span>…</span>");
+    btns.push(`<button data-pg="${S.tpage+1}" ${S.tpage===pages?"disabled":""} aria-label="Next page">›</button>`);
+    btns.push(`<span>${(S.tpage-1)*PER+1}–${Math.min(shown.length, S.tpage*PER)} of ${shown.length}</span>`);
+  }
+  $("#tpager").innerHTML = btns.join(""); setTimeout(() => labelStack($("#tlist")));
+  $("#clearAll").hidden = !rows.length;
+  $("#tlist").innerHTML = rows.length && !shown.length ? `<div class="empty"><h2>No saved picks match</h2><p>Clear the search or change the result filter.</p></div>` : rows.length ? `<table class="stack"><thead><tr><th>Match</th><th>Pick</th><th>Odds</th><th>Time</th><th>Result</th><th></th></tr></thead><tbody>${view.map(r => `<tr><td>${esc(r.home)} v ${esc(r.away)}</td><td>${esc(r.pick)}</td><td>${Number(r.odds).toFixed(2)}</td><td>${esc(fmt(r.kickoff,{weekday:"short",day:"numeric",month:"short"}))}<br><span class="pend">${esc(span(r))}</span></td><td class="${r.result==="won"?"won":r.result==="lost"?"lost":"pend"}">${esc(r.result==="pending"?"Waiting":r.result)}${r.score?" ("+esc(r.score)+")":""}</td><td><span class="qa">${gBtn(r)}<button class="qs sv2" data-log="${esc(r.id)}" aria-pressed="${!!logged("pick", r.id)}">${logged("pick", r.id)?"✓ Logged":"Log"}</button><button class="x" data-p="${esc(r._p)}" aria-label="Remove">✕</button></span></td></tr>`).join("")}</tbody></table>`
+    : `<div class="empty"><h2>Nothing saved yet</h2><p>Open a pick and press Save to tracker.</p></div>`;
+}
+$("#tq").oninput = () => { S.tpage = 1; renderTrack(); };
+$("#tres").onchange = () => { S.tpage = 1; renderTrack(); };
+$("#tpager").onclick = e => { const b = e.target.closest("button[data-pg]"); if(!b || b.disabled) return; S.tpage = +b.dataset.pg; renderTrack(); $("#v-track").scrollIntoView({block:"start"}); };
+let armT = null;
+$("#clearAll").onclick = async () => {
+  const btn = $("#clearAll");
+  if(!btn.classList.contains("arm")){ btn.classList.add("arm"); btn.textContent = "Tap again to delete all"; clearTimeout(armT); armT = setTimeout(() => { btn.classList.remove("arm"); btn.textContent = "Clear all"; }, 4000); return; }
+  clearTimeout(armT); btn.classList.remove("arm"); btn.disabled = true; btn.textContent = "Clearing…";
+  const paths = Object.values(S.saved).map(r => r._p);
+  let failed = 0;
+  for(const p of paths){ try{ await S.db.doc(p).delete(); }catch(e){ failed++; } }
+  btn.disabled = false; btn.textContent = "Clear all"; S.tpage = 1;
+  if(failed) say(`Couldn't remove ${failed} saved pick${failed===1?"":"s"}. Try again.`);
+};
+$("#tlist").onclick = async e => {
+  const lb = e.target.closest("[data-log]");
+  if(lb){ const r = S.saved[lb.dataset.log]; if(r) toggleLog("pick", r.id, { label:r.pick, match:`${r.home} v ${r.away}`, odds:r.odds, date:r.date||lagosDate(r.kickoff), kickoff:r.kickoff, result:r.result||"pending", sport:r.sport||"football" }); return; }
+  const b = e.target.closest(".x"); if(!b || !S.db) return; try{ await S.db.doc(b.dataset.p).delete(); }catch(err){ say("Couldn't remove it."); } };
+
+/* status */
+let tick = null;
+function say(html, busy){ $("#status").innerHTML = html + '<div class="bar" id="bar"><i></i></div>'; $("#bar").style.display = busy ? "block" : "none"; }
+function statusLine(){
+  if(S.checking){ checkingLine(); return; }
+  const m = S.meta; clearInterval(tick);
+  const busy = m && (m.status==="queued"||m.status==="running") && (m.sport||"football")===S.sport;
+  if(busy && Date.now() - (m.requestedAt||0) < 45*60000){
+    $("#go").disabled = false; $("#go").textContent = "Stop run"; $("#go").classList.add("stop");
+    const upd = () => { const mins = Math.floor((Date.now()-(m.requestedAt||Date.now()))/60000); say(`<b>${m.status==="queued"?"Starting":"Analysing"} ${S.sport==="basketball"?"basketball":"football"} for ${esc(dayName(m.date))}</b>… ${esc(m.note||"")} ${mins?mins+" min so far.":""} Keep this page open until it finishes.`, true); };
+    upd(); tick = setInterval(upd, 30000); return;
+  }
+  $("#go").disabled = false; $("#go").classList.remove("stop");
+  const dm = dayMeta(S.sel);
+  if(m && m.status==="cancelled" && m.date===S.sel && (m.sport||"football")===S.sport && Date.now() - (m.cancelledAt||0) < 10*60000) say(`Run stopped. ${dm ? "Your earlier picks for "+esc(dayName(S.sel))+" are still here." : "Nothing was changed."} Press Run when you're ready.`);
+  else if(m && m.status==="error" && m.date===S.sel && (m.sport||"football")===S.sport) say(`Last run for ${esc(dayName(S.sel))} failed: ${esc(m.error)}`);
+  else if(dm) say(`Picks for <b>${esc(dayName(S.sel))}</b> from ${esc(ko(dm.finishedAt))}. Run again for fresher odds.`);
+  else say(`Ready to analyse <b>${esc(dayName(S.sel))}</b>.`);
+  $("#go").textContent = dm ? "Run again" : "Run Anti-Odds";
+  if(S.note && Date.now() - S.note.t < 60000) say(S.note.msg);
+}
+
+/* run */
+async function findTask(){
+  if(S.trig) return S.trig;
+  try{ const c = await S.db.doc("config/app").get(); if(c.exists && c.data().triggerId) return S.trig = c.data().triggerId; }catch(e){}
+  const r = await S.mcp.callTool(SRV, "list_triggers", { limit: 100 });
+  const p = r.payload || {}, list = p.triggers || p.items || (Array.isArray(p) ? p : []);
+  const t = list.find(x => x.name === TASK); if(!t) throw { code:"no_task" };
+  return S.trig = t.id;
+}
+async function fire(text, meta){
+  if(!S.mcp){ say("Runs start only from Anti-Odds on claude.ai."); return; }
+  $("#go").disabled = true; say("Starting…", true);
+  const prev = S.meta;
+  try{
+    const id = await findTask();
+    if(meta) await S.db.doc("run/meta").set(meta);
+    await S.mcp.callTool(SRV, "fire_trigger", { trigger_id: id, text });
+    if(!meta) $("#go").disabled = false;
+  }catch(err){
+    $("#go").disabled = false;
+    const c = err && err.code;
+    say(c==="no_task" ? "The Anti-Odds task is missing. Ask Claude in the chat to set it up again."
+      : c==="needs_reauth" ? "Claude Code needs reconnecting: claude.ai Settings, then Connectors."
+      : c==="server_not_connected" || c==="not_in_manifest" ? "Anti-Odds isn't allowed to start runs here. Open it on claude.ai and choose Allow when asked."
+      : c==="approval_required" ? "Starting a run needs your approval. Press Run again and choose Allow."
+      : c==="blocked_by_policy" ? "Starting runs isn't available on this account."
+      : c==="server_unavailable" || c==="upstream_error" ? "Couldn't reach Claude just now. Wait a moment, then press Run again."
+      : c==="busy" ? esc(err.message)
+      : "Couldn't start the run: " + esc((err && (err.message||err.code)) || err));
+    if(meta){ try{ if(prev) await S.db.doc("run/meta").set(prev); else await S.db.doc("run/meta").delete(); }catch(e){} }
+  }
+}
+async function stopRun(){
+  const m = S.meta; if(!m || !S.db) return;
+  $("#go").disabled = true; $("#go").textContent = "Stopping…";
+  try{ await S.db.doc("run/meta").set({ status:"cancelled", date:m.date, sport:m.sport||"football", requestedAt:m.requestedAt||null, cancelledAt:Date.now() }); }
+  catch(e){ $("#go").disabled = false; say("Couldn't stop the run. Try again."); }
+}
+$("#go").onclick = () => $("#go").classList.contains("stop") ? stopRun() : fire(`ANTI_ODDS_DATE=${S.sel} SPORT=${S.sport}`, { status:"queued", date:S.sel, sport:S.sport, requestedAt:Date.now() });
+const pendingCount = () => Object.values(S.saved).filter(r => (r.result||"pending")==="pending").length + Object.values(S.sys).filter(r => (r.result||"pending")==="pending").length;
+let chkTimer = null;
+function checkingLine(){
+  if(!S.checking) return;
+  const mins = Math.floor((Date.now() - S.checking.since)/60000), left = pendingCount(), done = S.checking.start - left;
+  $("#status").innerHTML = `<b>Checking results…</b> ${done>0?`${done} graded so far, ${left} still waiting. `:""}${mins?mins+" min so far. ":""}<button class="ghost" id="stopChk" style="min-height:34px;padding:4px 12px;margin-left:6px">Stop</button><div class="bar" id="bar" style="display:block"><i></i></div>`;
+  $("#stopChk").onclick = () => stopChecking("Stopped waiting. Any results that come in will still appear.");
+}
+function stopChecking(msg){
+  S.checking = null; clearInterval(chkTimer);
+  ["#settle"].forEach(s => { const b = $(s); if(b){ b.disabled = false; b.textContent = "Check results"; } });
+  S.note = msg ? { msg, t: Date.now() } : null;
+  statusLine();
+}
+function watchChecking(){
+  if(!S.checking) return;
+  const left = pendingCount();
+  if(left === 0) return stopChecking("Results checked ✓ Every saved pick has a result.");
+  if(S.checking.start - left > 0 && Date.now() - S.checking.lastChange > 90000) return stopChecking(`Results checked ✓ ${left} pick${left===1?" is":"s are"} still waiting because ${left===1?"its game hasn't":"their games haven't"} finished yet.`);
+  if(Date.now() - S.checking.since > 20*60000) return stopChecking("Stopped waiting after 20 minutes. Press Check results again if something's missing.");
+  checkingLine();
+}
+window.addEventListener("ao-settled", () => { if(!S.checking) return; const left = pendingCount();
+  stopChecking(left ? `Results checked ✓ ${left} pick${left===1?" is":"s are"} still waiting because ${left===1?"its game hasn't":"their games haven't"} finished yet.` : "Results checked ✓ Every saved pick has a result."); });
+$("#settle").onclick = async () => {
+  if(S.checking){ stopChecking("Stopped waiting. Any results that come in will still appear."); return; }
+  const n = pendingCount();
+  if(!n){ say("No saved picks are waiting for a result."); return; }
+  await fire("ANTI_ODDS_SETTLE", null);
+  if($("#status").textContent.startsWith("Couldn")) return;
+  S.checking = { since: Date.now(), start: n, lastChange: Date.now() };
+  const b = $("#settle"); b.textContent = "Stop checking";
+  clearInterval(chkTimer); chkTimer = setInterval(watchChecking, 5000); checkingLine();
+};
+
+/* data */
+const dk = d => (S.sport==="basketball" ? "bb-" : "") + d;
+function dayMeta(d){
+  if(S.days[dk(d)]) return S.days[dk(d)];
+  const m = S.meta; return m && m.status==="done" && m.date===d && (m.sport||"football")===S.sport ? m : null;
+}
+async function loadDay(){
+  const d = S.sel; let m = dayMeta(d);
+  if(!m && S.db){
+    try{
+      const snap = await S.db.collection("cands").where("date","==",d).get();
+      const runs = snap.docs.map(x => x.data()).filter(x => (x.sport||"football")===S.sport).map(x => x.runAt).filter(Boolean).sort();
+      if(runs.length){ m = S.days[dk(d)] = { status:"done", date:d, finishedAt: runs[runs.length-1], summary:{} }; renderDays(); statusLine(); }
+    }catch(e){}
+  }
+  if(S.sel !== d) return;
+  if(!m){ S.cands = []; S.loadedKey = null; render(); if(!$("#v-sys").hidden) renderSys(); return; }
+  const key = S.sport + "|" + d + "|" + m.finishedAt; if(S.loadedKey === key){ render(); return; }
+  const cached = store.get("day_"+dk(d), null);
+  if(cached && cached.key === key){ S.cands = cached.items; S.loadedKey = key; S.open.clear(); render(); if(!$("#v-sys").hidden) renderSys(); return; }
+  if(!S.db) return;
+  try{
+    const snap = await S.db.collection("cands").where("date","==",d).get();
+    const sp = S.sport;
+    const docs = snap.docs.map(x => x.data()).filter(x => x.runAt === m.finishedAt && (x.sport||"football")===sp).sort((a,b) => a.n-b.n);
+    if(S.sel !== d || S.sport !== sp) return;
+    S.cands = docs.flatMap(x => x.items || []); S.loadedKey = key; S.open.clear(); render(); if(!$("#v-sys").hidden) renderSys();
+    store.set("day_"+dk(d), { key, items: S.cands });
+    try{ const keep = new Set([...Array(17)].flatMap((_,i) => ["ao_day_"+dayStr(i-10), "ao_day_bb-"+dayStr(i-10)])); Object.keys(localStorage).forEach(k => { if(k.startsWith("ao_day_") && !keep.has(k)) localStorage.removeItem(k); }); }catch(e){}
+  }catch(e){ say("Couldn't load the picks for this day."); }
+}
+(async () => {
+  S.days = store.get("days", {}); S.saved = store.get("saved", {}); S.sys = store.get("sys", {}); S.log = store.get("log", {});
+  renderDays(); render(); renderSlip(); renderTrack(); renderLog(); loadDay();
+  const timer = setTimeout(() => { if(!S.db) say("Still connecting… open Anti-Odds on claude.ai while signed in."); }, 10000);
+  S.db = await claude.use("db"); clearTimeout(timer);
+  if(!S.db){ say("Sign in on claude.ai to use Anti-Odds."); $("#go").disabled = true; return; }
+  S.db.doc("run/meta").onSnapshot(s => { S.meta = s.exists ? s.data() : null; renderDays(); statusLine(); loadDay(); }, () => say("Couldn't read the run status."));
+  S.db.collection("days").onSnapshot(s => { S.days = {}; s.docs.forEach(x => { const v = x.data(); if(v && v.date) S.days[((v.sport||"football")==="basketball" ? "bb-" : "") + v.date] = v; }); store.set("days", S.days); renderDays(); statusLine(); loadDay(); }, () => {});
+  S.db.collection("saved").onSnapshot(s => { S.saved = {}; s.docs.forEach(x => { const v = Object.assign({}, x.data()); v._p = "saved/" + x.id; S.saved[v.id] = v; }); store.set("saved", S.saved); renderTrack(); renderSlip(); renderLog(); syncLog(); if(S.checking){ S.checking.lastChange = Date.now(); watchChecking(); } render(); }, () => {});
+  S.db.collection("syspicks").onSnapshot(s => { S.sys = {}; s.docs.forEach(x => { const v = x.data(); if(v && v.id) S.sys[v.id] = v; }); store.set("sys", S.sys); if(!$("#v-sys").hidden) renderSys(); renderLog(); syncLog(); if(S.checking){ S.checking.lastChange = Date.now(); watchChecking(); } }, () => {});
+  S.db.collection("log").onSnapshot(s => { S.log = {}; s.docs.forEach(x => { S.log[x.id] = x.data(); }); store.set("log", S.log); renderLog(); syncLog(); renderTrack(); if(!$("#v-sys").hidden) renderSys(); }, () => {});
+  S.mcp = await claude.use("mcp");
+  if(!S.mcp) say("Picks can be viewed here; runs start only from Anti-Odds on claude.ai.");
+})();
+}
+</script>
+</body>
+</html>
