@@ -128,7 +128,7 @@ select,input[type=search],input[type=number]{background:var(--panel);border:1px 
 .rh{display:grid;grid-template-columns:34px 64px minmax(0,1fr) auto auto auto;gap:12px;align-items:center;padding:10px 12px;width:100%;min-height:64px;cursor:pointer;user-select:text;-webkit-user-select:text}
 .qs{background:var(--acc);color:#06210f;border:0;border-radius:999px;padding:3px 10px;min-height:26px;font-weight:700;font-size:12px;line-height:1.2;white-space:nowrap;position:relative}
 .qs::after{content:"";position:absolute;inset:-8px -4px}
-.qa{display:flex;gap:6px;align-items:center}
+.qa{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
 .qs.gg{display:inline-flex;align-items:center;text-decoration:none;background:none;color:#8ab4f8;border:1px solid #3c4a63}
 .qs.sv2{background:var(--raise);color:var(--ink);border:1px solid var(--line)}
 .qs.sv2[aria-pressed=true]{color:var(--acc);border-color:var(--acc)}
@@ -168,11 +168,12 @@ select,input[type=search],input[type=number]{background:var(--panel);border:1px 
 <style>
 .slip{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px}
 .sl{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:6px 14px}
-.si{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.si{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .si:last-child{border-bottom:0}
 .si b{display:block;font-size:15px}
 .si span{font-size:13px;color:var(--mute)}
 .si .od{font-size:18px;color:var(--odds)}
+.si>.qa{grid-column:1/-1;justify-content:flex-start}@media(min-width:761px){.si{grid-template-columns:minmax(0,1fr) auto auto}.si>.qa{grid-column:auto;justify-content:flex-end}}
 .x{background:none;border:0;color:var(--mute);min-height:44px;min-width:44px;font-size:18px}
 .box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
 .box h3{font-size:18px;margin-bottom:10px}
@@ -1023,7 +1024,13 @@ function endAt(x){ try{ return hm(new Date(new Date(x.kickoff).getTime() + durMi
 const etNote = x => !isBB(x) && CUP.test(x.league||"") ? " (≈ +35 min if extra time)" : "";
 const span = x => `${hm(x.kickoff)} → ends ~${endAt(x)}`;
 const gUrl = x => "https://www.google.com/search?q=" + encodeURIComponent(`${x.home} vs ${x.away} ${isBB(x) ? "basketball" : "football"} ${fmt(x.kickoff,{day:"numeric",month:"long",year:"numeric"})}`);
-const gBtn = x => `<a class="qs gg" href="${gUrl(x)}" target="_blank" rel="noopener" aria-label="Search ${esc(x.home)} v ${esc(x.away)} on Google">Google</a>`;
+const gq = q => "https://www.google.com/search?q=" + encodeURIComponent(q);
+const h2hUrl = x => gq(`${x.home} vs ${x.away} head to head`);
+const statUrl = x => gq(`${x.home} vs ${x.away} ${isBB(x) ? "basketball" : ""} stats`.replace(/\s+/g, " "));
+const gLink = (u, t, lab) => `<a class="qs gg" href="${u}" target="_blank" rel="noopener" aria-label="${lab}">${t}</a>`;
+const gBtn = x => gLink(gUrl(x), "Google", `Search ${esc(x.home)} v ${esc(x.away)} on Google`)
+  + gLink(h2hUrl(x), "H2H", `Head to head: ${esc(x.home)} v ${esc(x.away)}`)
+  + gLink(statUrl(x), "Stats", `Stats: ${esc(x.home)} v ${esc(x.away)}`);
 const TZ = "Africa/Lagos";
 const dayStr = off => new Intl.DateTimeFormat("en-CA",{timeZone:TZ}).format(new Date(Date.now() + off*864e5));
 const fmt = (s,o) => { try { return new Date(s).toLocaleString("en-GB", Object.assign({timeZone:TZ}, o)); } catch(e){ return s; } };
@@ -1153,7 +1160,7 @@ function row(x, i){
         <div><span>Date check</span><span>Confirmed twice for ${esc(dayName(S.sel))}</span><em>✓</em></div>
       </div>
       <div class="why"><ul>${(x.reasons||[]).map(r => `<li>${esc(r)}</li>`).join("")}</ul><p><b>Risk:</b> ${esc(x.risk)}</p>
-        <div class="acts"><button class="add" data-a="slip" aria-pressed="${inSlip}">${inSlip?"In slip ✓":"Add to slip"}</button><button class="sv" data-a="save" aria-pressed="${sv}">${sv?"Saved ✓":"Save to tracker"}</button><a class="qs gg" style="min-height:44px;padding:8px 14px;border-radius:10px" href="${gUrl(x)}" target="_blank" rel="noopener">Search on Google</a></div></div>
+        <div class="acts"><button class="add" data-a="slip" aria-pressed="${inSlip}">${inSlip?"In slip ✓":"Add to slip"}</button><button class="sv" data-a="save" aria-pressed="${sv}">${sv?"Saved ✓":"Save to tracker"}</button>${[[gUrl(x),"Search on Google"],[h2hUrl(x),"Head to head"],[statUrl(x),"All stats"]].map(([u,t]) => `<a class="qs gg" style="min-height:44px;padding:8px 14px;border-radius:10px" href="${u}" target="_blank" rel="noopener">${t}</a>`).join("")}</div></div>
     </div></article>`;
 }
 function render(){
