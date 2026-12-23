@@ -130,6 +130,8 @@ select,input[type=search],input[type=number]{background:var(--panel);border:1px 
 .qs::after{content:"";position:absolute;inset:-8px -4px}
 .qa{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
 .qs.gg{display:inline-flex;align-items:center;text-decoration:none;background:none;color:#8ab4f8;border:1px solid #3c4a63}
+.qs.cr{background:none;color:var(--odds);border:1px solid var(--odds)}.qs.cr[disabled]{opacity:.6}
+.res{font-weight:700;font-size:12px;line-height:1.2;white-space:nowrap;border:1px solid currentColor;border-radius:999px;padding:5px 10px}
 .qs.sv2{background:var(--raise);color:var(--ink);border:1px solid var(--line)}
 .qs.sv2[aria-pressed=true]{color:var(--acc);border-color:var(--acc)}
 .qs[aria-pressed=true]{background:var(--raise);color:var(--acc);border:1px solid var(--acc)}
@@ -162,7 +164,7 @@ select,input[type=search],input[type=number]{background:var(--panel);border:1px 
 .acts .add{background:var(--acc);color:#06210f;border-color:var(--acc)}
 .acts .add[aria-pressed=true]{background:var(--raise);color:var(--acc);border-color:var(--acc)}
 .acts .sv[aria-pressed=true]{color:var(--acc);border-color:var(--acc)}
-@media(max-width:760px){.rh{grid-template-columns:26px minmax(0,1fr) auto;grid-template-areas:"rk mt od" "rk tm tm" "rk bg qs"}.badges{flex-wrap:wrap;justify-content:flex-start}.rk{grid-area:rk}.mt{grid-area:mt}.od{grid-area:od}.tm{grid-area:tm}.qa{grid-area:qs;justify-self:end}.tm b{display:inline;margin-right:6px}.mt b,.mt>span{white-space:normal}.badges{grid-area:bg}.det{grid-template-columns:1fr}}
+@media(max-width:760px){.rh{grid-template-columns:26px minmax(0,1fr) auto;grid-template-areas:"rk mt od" "rk tm tm" "rk bg bg" "rk qs qs"}.badges{flex-wrap:wrap;justify-content:flex-start}.rk{grid-area:rk}.mt{grid-area:mt}.od{grid-area:od}.tm{grid-area:tm}.qa{grid-area:qs;justify-self:start;justify-content:flex-start}.tm b{display:inline;margin-right:6px}.mt b,.mt>span{white-space:normal}.badges{grid-area:bg}.det{grid-template-columns:1fr}}
 </style>
 
 <style>
@@ -968,7 +970,12 @@ async function runJob(date, sport, source){
     let fdKey = ""; try{ fdKey = localStorage.getItem("ao_fdKey") || ""; }catch(e){}
     const { meta, items } = await AO.run(sport, date, log, { fdKey, source });
     const now = mem.get("run/meta"); if(now && now.status === "cancelled") return;
-    for(const [p, v] of [...mem.entries()]) if(p.startsWith("cands/") && v && v.date === date && (v.sport || "football") === sport) put(p, null);
+    // games that have already started keep their earlier picks when a day is run again
+    const fresh = new Set(items.map(x => x.fid)), kept = new Set();
+    for(const [p, v] of [...mem.entries()]) if(p.startsWith("cands/") && v && v.date === date && (v.sport || "football") === sport){
+      for(const x of v.items || []) if(!fresh.has(x.fid) && !kept.has(x.id) && new Date(x.kickoff).getTime() <= Date.now()){ kept.add(x.id); items.push(x); }
+      put(p, null);
+    }
     for(let i = 0, n = 0; i < Math.max(1, items.length); i += 120, n++)
       put(`cands/${P(sport)}${date}_${n}`, { date, sport, n, runAt: meta.finishedAt, items: items.slice(i, i + 120) });
     put(`days/${P(sport)}${date}`, meta);
@@ -987,12 +994,24 @@ async function settleJob(){
   for(const [id, v] of Object.entries(r.saved)){ const p = "saved/" + id.replace(/[^A-Za-z0-9_-]/g, "_"); const cur = mem.get(p); if(cur) put(p, Object.assign({}, cur, v)); }
   for(const [id, v] of Object.entries(r.sys)){ const p = "syspicks/" + id; const cur = mem.get(p); if(cur) put(p, Object.assign({}, cur, v)); }
 }
+async function scoresJob(key){
+  const p = "scores/" + key, d = mem.get(p); if(!d) return;
+  let games = {};
+  try{
+    let fdKey = ""; try{ fdKey = localStorage.getItem("ao_fdKey") || ""; }catch(e){}
+    const r = await AO.settle((d.items || []).map(x => Object.assign({}, x, { side:"over", line:-1, result:"pending" })), [], null, { fdKey });
+    games = r.saved;
+  }catch(e){}
+  const cur = mem.get(p) || d;
+  put(p, Object.assign({}, cur, { games: Object.assign({}, cur.games, games), doneReq: d.reqAt }));
+}
 const mcp = {
   callTool: async (server, tool, input) => {
     if(tool === "list_triggers") return { payload: { triggers: [{ id: "local", name: "Anti-Odds run" }] } };
     if(tool === "fire_trigger"){
       const t = (input && input.text) || "";
       if(t.startsWith("ANTI_ODDS_SETTLE")){ settleJob().catch(() => {}).finally(() => setTimeout(() => window.dispatchEvent(new Event("ao-settled")), 400)); return { payload: { ok: true } }; }
+      if(t.startsWith("ANTI_ODDS_SCORES=")){ scoresJob(t.slice(17).trim()); return { payload: { ok: true } }; }
       const m = t.match(/ANTI_ODDS_DATE=(\d{4}-\d{2}-\d{2})(?:\s+SPORT=(\w+))?(?:\s+SOURCE=(\w+))?/);
       if(running) throw { code: "busy", message: "Another run is still going. Wait for it to finish (or stop it), then press Run." };
       if(m) running = runJob(m[1], m[2] || "football", m[3] || "auto");
@@ -1039,7 +1058,7 @@ const hm = s => fmt(s,{hour:"2-digit",minute:"2-digit"});
 const pct = x => (x*100).toFixed(0) + "%";
 const money = n => "₦" + Math.round(n).toLocaleString("en-NG");
 const store = { get(k,d){ try{ const v = localStorage.getItem("ao_"+k); return v==null?d:JSON.parse(v);}catch(e){return d;} }, set(k,v){ try{ localStorage.setItem("ao_"+k, JSON.stringify(v)); }catch(e){} } };
-const S = { sys:{}, sysday:{}, log:{}, meta:null, days:{}, sel:dayStr(0), cands:[], loadedKey:null, saved:{}, open:new Set(),
+const S = { sys:{}, sysday:{}, scores:{}, log:{}, meta:null, days:{}, sel:dayStr(0), cands:[], loadedKey:null, saved:{}, open:new Set(),
   top:store.get("top",10), cat:store.get("cat","mixed"), slip:store.get("slip",{}), mode:store.get("mode","single"), db:null, mcp:null, trig:null };
 
 /* tabs */
@@ -1136,6 +1155,64 @@ function stState(x){
   const done = now > k + ((x.sport==="basketball" ? (/nba/i.test(x.league||"") ? 135 : 120) : 112) * 60000);
   return `<span class="bd">${done ? "Finished" : "Live"}</span>`;
 }
+/* final results on the Picks page: one doc per day and sport holds the scores, and each pick is graded from its game's score */
+function gradePick(x, h, a){
+  const L = x.line, t = h + a, wl = b => b ? "won" : "lost", tri = m => m > 0 ? "won" : m === 0 ? "void" : "lost";
+  switch(x.side){
+    case "home": return wl(h > a); case "away": return wl(a > h); case "draw": return wl(h === a); case "gg": return wl(h > 0 && a > 0);
+    case "over": return tri(t - L); case "under": return tri(L - t);
+    case "dc_home": return wl(h >= a); case "dc_away": return wl(a >= h);
+    case "dnb_home": return tri(h - a); case "dnb_away": return tri(a - h);
+    case "spread_home": return tri(h + L - a); case "spread_away": return tri(a + L - h);
+  }
+  return null;
+}
+function resultOf(x){
+  const g = ((S.scores[dk(S.sel)] || {}).games || {})[x.fid];
+  if(g && g.result === "void") return { result:"void", score:g.score };
+  const m = g && String(g.score||"").match(/^(\d+)-(\d+)$/), r = m && gradePick(x, +m[1], +m[2]);
+  if(r) return { result:r, score:g.score };
+  const sv = S.saved[x.id];
+  return sv && ["won","lost","void"].includes(sv.result) ? { result:sv.result, score:sv.score } : null;
+}
+const isOver = x => Date.now() >= new Date(x.kickoff).getTime() + durMin(x)*60000;
+const scoresBusy = d => !!d && !!d.reqAt && d.doneReq !== d.reqAt && Date.now() - d.reqAt < 15*60000;
+function crHtml(x){
+  if(new Date(x.kickoff).getTime() > Date.now()) return "";
+  const r = resultOf(x);
+  if(r) return `<span class="res ${r.result==="won"?"won":r.result==="lost"?"lost":"pend"}">${r.result==="won"?"✓ Won":r.result==="lost"?"✗ Lost":"Void"}${r.score?" "+esc(r.score):""}</span>`;
+  const busy = isOver(x) && scoresBusy(S.scores[dk(S.sel)]);
+  return `<button class="qs cr" data-a="cr" ${busy?"disabled":""} aria-label="${busy?"Checking result":"Check result"}" title="Check result">${busy?"…":"CR"}</button>`;
+}
+const note = msg => { S.note = { msg, t:Date.now() }; statusLine(); };
+async function checkScores(x){
+  if(!isOver(x)){ note(`${esc(x.home)} v ${esc(x.away)} should end around ${esc(endAt(x))}${esc(etNote(x))}. Press CR after that.`); return; }
+  if(!S.db || !S.mcp){ say("Results can only be checked from Anti-Odds on claude.ai."); return; }
+  const key = dk(S.sel), old = S.scores[key] || {}; if(scoresBusy(old)) return;
+  const games = old.games || {}, seen = new Set(), items = [];
+  for(const c of S.cands){
+    if(seen.has(c.fid) || games[c.fid] || lagosDate(c.kickoff) !== S.sel || !isOver(c)) continue;
+    seen.add(c.fid); items.push({ id:c.fid, fid:c.fid, lg:c.lg||null, sport:S.sport, home:c.home, away:c.away, kickoff:c.kickoff });
+  }
+  const doc = { id:key, date:S.sel, sport:S.sport, items, games, reqAt:Date.now(), doneReq:old.doneReq||0 };
+  S.scores[key] = doc; S.crAsked = { key, reqAt:doc.reqAt, n:items.length }; render();
+  let ok = false;
+  try{ await S.db.doc("scores/"+key).set(doc); ok = await fire("ANTI_ODDS_SCORES="+key, null); }catch(e){ say("Couldn't check results. Try again."); }
+  if(ok){ if(S.crAsked) note(`Checking results for ${items.length} finished game${items.length===1?"":"s"}…`); return; }
+  S.crAsked = null; const back = Object.assign({}, doc, { doneReq:doc.reqAt }); S.scores[key] = back; render();
+  try{ await S.db.doc("scores/"+key).set(back); }catch(e){}
+}
+function onScores(s){
+  const old = dayStr(-10); S.scores = {};
+  s.docs.forEach(x => { const v = x.data(); if(!v || !v.id) return; if(v.date < old){ S.db.doc("scores/"+x.id).delete().catch(() => {}); return; } S.scores[v.id] = v; });
+  store.set("scores", S.scores); render();
+  const q = S.crAsked, d = q && S.scores[q.key];
+  if(d && d.reqAt === q.reqAt && d.doneReq === q.reqAt){
+    S.crAsked = null; const got = (d.items||[]).filter(i => (d.games||{})[i.fid]).length, left = q.n - got;
+    note(`Results checked ✓ ${got} in${left>0?`, ${left} not ready yet. Press CR again later.`:"."}`);
+  }
+}
+document.addEventListener("visibilitychange", () => { if(!document.hidden) render(); });
 function row(x, i){
   const val = x.edge > 0, inSlip = !!S.slip[x.id], sv = !!S.saved[x.id], open = S.open.has(x.id);
   return `<article class="row ${i<3&&$("#sort").value==="value"?"top3":""} ${open?"open":""}" data-id="${esc(x.id)}">
@@ -1145,7 +1222,7 @@ function row(x, i){
       <span class="mt"><b>${esc(x.home)} v ${esc(x.away)}</b><span><span class="pk">${esc(x.pick)}</span> · ${esc(x.league)}</span></span>
       <span class="badges">${stState(x)}${popular(x).length?`<span class="bd p">Popular</span>`:""}<span class="bd ${val?"v":""}">${x.odds==null?"Check price":val?"+"+(x.edge*100).toFixed(0)+"% value":"Lean"}</span><span class="bd">${esc(x.conf_label)}</span></span>
       <span class="od">${x.odds!=null?(x.est?"<small>approx.</small>":"")+Number(x.odds).toFixed(2):`<small>from</small> ${Number(x.min_odds).toFixed(2)}`}</span>
-      <span class="qa"><button class="qs" data-a="slip" aria-pressed="${inSlip}" aria-label="${inSlip?"Remove from slip":"Add to slip"}">${inSlip?"✓ Slip":"+ Slip"}</button><button class="qs sv2" data-a="save" aria-pressed="${sv}" aria-label="${sv?"Remove from tracker":"Save to tracker"}">${sv?"✓ Saved":"+ Save"}</button></span>
+      <span class="qa">${crHtml(x)}<button class="qs" data-a="slip" aria-pressed="${inSlip}" aria-label="${inSlip?"Remove from slip":"Add to slip"}">${inSlip?"✓ Slip":"+ Slip"}</button><button class="qs sv2" data-a="save" aria-pressed="${sv}" aria-label="${sv?"Remove from tracker":"Save to tracker"}">${sv?"✓ Saved":"+ Save"}</button></span>
     </div>
     <div class="det">
       <div class="cmp">
@@ -1186,6 +1263,7 @@ $("#list").onclick = async e => {
   if(!act){ if(e.target.closest(".rh") && !String(window.getSelection && window.getSelection()).trim()){ S.open.has(id) ? S.open.delete(id) : S.open.add(id); render(); } return; }
   const x = S.cands.find(c => c.id === id); if(!x) return;
   if(act.dataset.a==="slip"){ if(S.slip[id]) delete S.slip[id]; else S.slip[id] = slim(x); saveSlip(); render(); return; }
+  if(act.dataset.a==="cr"){ checkScores(x); return; }
   if(!S.db) return;
   const path = "saved/" + id.replace(/[^A-Za-z0-9_-]/g,"_");
   try{ if(S.saved[id]) await S.db.doc(path).delete(); else await S.db.doc(path).set(Object.assign(slim(x), {date:S.sel, result:"pending", savedAt:Date.now()})); }
@@ -1547,6 +1625,7 @@ async function fire(text, meta){
     if(meta) await S.db.doc("run/meta").set(meta);
     await S.mcp.callTool(SRV, "fire_trigger", { trigger_id: id, text });
     if(!meta) $("#go").disabled = false;
+    return true;
   }catch(err){
     $("#go").disabled = false;
     const c = err && err.code;
@@ -1635,7 +1714,7 @@ async function loadDay(){
   }catch(e){ say("Couldn't load the picks for this day."); }
 }
 (async () => {
-  S.days = store.get("days", {}); S.saved = store.get("saved", {}); S.sys = store.get("sys", {}); S.sysday = store.get("sysday", {}); S.log = store.get("log", {});
+  S.days = store.get("days", {}); S.saved = store.get("saved", {}); S.sys = store.get("sys", {}); S.sysday = store.get("sysday", {}); S.scores = store.get("scores", {}); S.log = store.get("log", {});
   renderDays(); render(); renderSlip(); renderTrack(); renderLog(); loadDay();
   const timer = setTimeout(() => { if(!S.db) say("Still connecting… open Anti-Odds on claude.ai while signed in."); }, 10000);
   S.db = await claude.use("db"); clearTimeout(timer);
@@ -1644,6 +1723,7 @@ async function loadDay(){
   S.db.collection("days").onSnapshot(s => { S.days = {}; s.docs.forEach(x => { const v = x.data(); if(v && v.date) S.days[((v.sport||"football")==="basketball" ? "bb-" : "") + v.date] = v; }); store.set("days", S.days); renderDays(); statusLine(); loadDay(); }, () => {});
   S.db.collection("saved").onSnapshot(s => { S.saved = {}; s.docs.forEach(x => { const v = Object.assign({}, x.data()); v._p = "saved/" + x.id; S.saved[v.id] = v; }); store.set("saved", S.saved); renderTrack(); renderSlip(); renderLog(); syncLog(); if(S.checking){ S.checking.lastChange = Date.now(); watchChecking(); } render(); }, () => {});
   S.db.collection("syspicks").onSnapshot(s => { S.sys = {}; s.docs.forEach(x => { const v = x.data(); if(v && v.id) S.sys[v.id] = v; }); store.set("sys", S.sys); if(!$("#v-sys").hidden) renderSys(); renderLog(); syncLog(); if(S.checking){ S.checking.lastChange = Date.now(); watchChecking(); } }, () => {});
+  S.db.collection("scores").onSnapshot(onScores, () => {});
   S.db.collection("sysday").onSnapshot(s => {
     const old = dayStr(-10); S.sysday = {};
     s.docs.forEach(x => { const v = x.data(); if(!v || !v.id) return; if(v.date < old){ x.ref ? x.ref.delete().catch(() => {}) : S.db.doc("sysday/"+x.id).delete().catch(() => {}); return; } S.sysday[v.id] = v; });
